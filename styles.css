@@ -432,6 +432,61 @@ textarea:focus-visible {
   width: 100%;
 }
 
+.tuning-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.tuning-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tuning-item input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tells-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 14px 9px;
+  border-top: 1px dashed var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.72rem;
+}
+
+.tell-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.tell-tag.clean {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.insights strong.tell-bad {
+  color: var(--danger);
+}
+
+.insights strong.tell-good {
+  color: var(--success);
+}
+
 /* Alert Banner */
 .alert {
   display: flex;
@@ -880,7 +935,8 @@ dialog::backdrop {
 
 /* Responsive */
 @media (max-width: 900px) {
-  .controls-row-secondary {
+  .controls-row-secondary,
+  .tuning-grid {
     grid-template-columns: 1fr;
     gap: 12px;
   }

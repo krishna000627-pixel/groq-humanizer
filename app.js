@@ -38,29 +38,35 @@
   ];
 
   const TONE_GUIDES = {
-    natural: 'Write like a thoughtful, articulate human—warm, clear, and unforced. Use natural contractions where they fit.',
-    casual: 'Use a relaxed, conversational everyday voice. Contractions, lighter phrasing, and approachable rhythm are great.',
-    professional: 'Keep it crisp, confident, and workplace-ready without sounding corporate, stiff, or full of buzzwords.',
-    academic: 'Maintain analytical clarity and scholarly credibility, but replace clunky filler and robotic phrasing with direct, lucid prose.',
-    concise: 'Trim fluff, redundancy, and wordy lead-ins. Keep every essential point in tighter, punchier sentences.',
-    storytelling: 'Give the prose natural flow, concrete phrasing, and engaging cadence while staying faithful to the original facts.',
+    natural: 'Write like a real person talking plainly to a smart friend. Clear, grounded, direct, and slightly uneven in rhythm. Contractions are fine when they sound normal.',
+    casual: 'Use a relaxed, conversational everyday voice. Short plain sentences, normal contractions, simple words, zero formality.',
+    professional: 'Write plainly and directly like an experienced colleague sending a real memo or article. Confident and crisp, with zero corporate buzzwords or stiff framing.',
+    academic: 'Stay accurate and analytical, but write like a clear human researcher instead of a polished textbook generator. Direct verbs, no bloated transitions.',
+    concise: 'Cut filler, buildup, and throat-clearing. Keep every key point in blunt, tight sentences.',
+    storytelling: 'Use concrete details, simple verbs, and natural spoken cadence. Keep every fact accurate without theatrical phrasing.',
   };
 
   const STRENGTH_CONFIG = {
     1: {
       label: 'Light',
-      temp: 0.45,
-      guide: 'Make subtle edits: smooth awkward phrasing, cut obvious clichés, and keep most of the original sentence structure intact.',
+      temp: 0.65,
+      freq: 0.15,
+      pres: 0.1,
+      guide: 'Fix robotic wording, remove AI contrast templates and em-dashes, and loosen stiff sentences without straying far from the original flow.',
     },
     2: {
       label: 'Balanced',
-      temp: 0.72,
-      guide: 'Rewrite meaningfully for natural rhythm and human voice, varying sentence structure while staying closely aligned with the original flow.',
+      temp: 0.88,
+      freq: 0.3,
+      pres: 0.25,
+      guide: 'Rewrite solidly in a plain human voice. Break symmetrical sentence structures, vary length naturally, and drop every polished essay cliché.',
     },
     3: {
       label: 'Deep',
-      temp: 0.9,
-      guide: 'Re-express the ideas freshly from the ground up with genuinely varied sentence lengths, natural transitions, and zero template feel, without inventing facts.',
+      temp: 1.05,
+      freq: 0.45,
+      pres: 0.35,
+      guide: 'Rebuild from scratch with blunt, concrete wording and strongly varied sentence lengths (mix 4-9 word sentences with longer casual ones). Zero template symmetry or dramatic essay endings.',
     },
   };
 
@@ -72,7 +78,23 @@
     'seamless', 'seamlessly', 'harness', 'harnessing', 'intricate',
     'testament', 'ever-evolving', 'landscape', 'holistic', 'comprehensive',
     'unlock', 'elevate', 'robust', 'cutting-edge', 'game-changer',
+    'bear truth to power', 'truth to power', 'half-told', 'essential pillars',
+    'impunity prevails', 'institutional safety net', 'fragile protection',
+    'lethal environments', 'the path forward', 'moving forward', 'stark reminder',
+    'shed light on', 'pave the way', 'serves as a', 'in a world where',
+    'at the end of the day', 'ultimately', 'navigating', 'navigate',
   ];
+
+  const CONTRAST_PATTERNS = [
+    { re: /\bnot\s+just\b[^.!?]{2,90}\bbut\b/gi, label: '"not just… but"' },
+    { re: /\bnot\s+only\b[^.!?]{2,90}\bbut(\s+also)?\b/gi, label: '"not only… but"' },
+    { re: /\b(requires?|is|are|means?|demands?|needs?)\s+more\s+than\b/gi, label: '"more than…" frame' },
+    { re: /\bgoes?\s+beyond\b/gi, label: '"goes beyond"' },
+    { re: /\b(is|are)\s+not\s+merely\b|\bisn't\s+merely\b/gi, label: '"not merely"' },
+  ];
+
+  const CLICHE_HEADING_RE = /^#{1,6}\s+.*(path forward|conclusion|final thoughts|moving forward|key takeaways|road ahead|looking ahead|in summary|wrapping up|why it matters|the bottom line).*$/gim;
+  const COLON_GERUND_LIST_RE = /:\s+(?:[a-z]+\s+){0,2}[a-z]+ing\b[^.!?;\n]{2,100},\s+(?:[a-z]+\s+){0,2}[a-z]+ing\b/gi;
 
   const SAMPLE_TEXT =
     "Furthermore, it is important to note that remote work plays a crucial role in today's ever-evolving professional landscape. By leveraging modern digital tools, organizations can seamlessly foster collaboration and unlock robust productivity gains across multifaceted teams. Moreover, employees are able to embark on a holistic approach to work-life balance, which serves as a testament to the pivotal transformation of contemporary workplace culture. In conclusion, adopting flexible working arrangements is a comprehensive strategy that underscores the intricate relationship between autonomy and organizational success.";
@@ -90,10 +112,17 @@
     strengthRange: $('strengthRange'),
     strengthLabel: $('strengthLabel'),
     modelQuickSelect: $('modelQuickSelect'),
+    twoPass: $('twoPass'),
     keepFacts: $('keepFacts'),
     keepFormatting: $('keepFormatting'),
     matchLength: $('matchLength'),
     customPrompt: $('customPrompt'),
+    tempRange: $('tempRange'),
+    tempLabel: $('tempLabel'),
+    freqPenaltyRange: $('freqPenaltyRange'),
+    freqPenaltyLabel: $('freqPenaltyLabel'),
+    presPenaltyRange: $('presPenaltyRange'),
+    presPenaltyLabel: $('presPenaltyLabel'),
     alertBanner: $('alertBanner'),
     alertText: $('alertText'),
     alertAction: $('alertAction'),
@@ -101,12 +130,15 @@
     inputText: $('inputText'),
     inputStats: $('inputStats'),
     inputInsights: $('inputInsights'),
+    inputTellsBar: $('inputTellsBar'),
     sampleBtn: $('sampleBtn'),
     pasteBtn: $('pasteBtn'),
     clearBtn: $('clearBtn'),
     outputStats: $('outputStats'),
     wordDelta: $('wordDelta'),
     outputInsights: $('outputInsights'),
+    outputTellsBar: $('outputTellsBar'),
+    passIndicator: $('passIndicator'),
     genTime: $('genTime'),
     outputPlaceholder: $('outputPlaceholder'),
     outputText: $('outputText'),
@@ -147,6 +179,7 @@
     strength: Number(safeStorageGet(STORAGE.strength)) || 2,
     view: 'clean',
     lastInput: '',
+    lastNotes: '',
     lastOutput: '',
     controller: null,
     history: loadHistory(),
@@ -322,7 +355,13 @@
     applyToneUI(state.tone);
     if (![1, 2, 3].includes(state.strength)) state.strength = 2;
     els.strengthRange.value = String(state.strength);
-    els.strengthLabel.textContent = STRENGTH_CONFIG[state.strength].label;
+    const initialStrength = STRENGTH_CONFIG[state.strength];
+    els.strengthLabel.textContent = initialStrength.label;
+    els.tempLabel.textContent = `Auto (${initialStrength.temp.toFixed(2)})`;
+    els.freqPenaltyRange.value = String(initialStrength.freq);
+    els.freqPenaltyLabel.textContent = initialStrength.freq.toFixed(2);
+    els.presPenaltyRange.value = String(initialStrength.pres);
+    els.presPenaltyLabel.textContent = initialStrength.pres.toFixed(2);
 
     renderModelOptions();
     updateKeyStatus();
@@ -348,8 +387,30 @@
 
     els.strengthRange.addEventListener('input', () => {
       state.strength = Number(els.strengthRange.value);
-      els.strengthLabel.textContent = STRENGTH_CONFIG[state.strength].label;
+      const cfg = STRENGTH_CONFIG[state.strength];
+      els.strengthLabel.textContent = cfg.label;
       safeStorageSet(STORAGE.strength, String(state.strength));
+      if (Number(els.tempRange.value) === 0) {
+        els.tempLabel.textContent = `Auto (${cfg.temp.toFixed(2)})`;
+      }
+      els.freqPenaltyRange.value = String(cfg.freq);
+      els.freqPenaltyLabel.textContent = cfg.freq.toFixed(2);
+      els.presPenaltyRange.value = String(cfg.pres);
+      els.presPenaltyLabel.textContent = cfg.pres.toFixed(2);
+    });
+
+    els.tempRange.addEventListener('input', () => {
+      const val = Number(els.tempRange.value);
+      const cfg = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+      els.tempLabel.textContent = val === 0 ? `Auto (${cfg.temp.toFixed(2)})` : val.toFixed(2);
+    });
+
+    els.freqPenaltyRange.addEventListener('input', () => {
+      els.freqPenaltyLabel.textContent = Number(els.freqPenaltyRange.value).toFixed(2);
+    });
+
+    els.presPenaltyRange.addEventListener('input', () => {
+      els.presPenaltyLabel.textContent = Number(els.presPenaltyRange.value).toFixed(2);
     });
 
     els.modelQuickSelect.addEventListener('change', () => {
@@ -675,27 +736,49 @@
     if (showFeedback) setSettingsFeedback(`Loaded ${state.models.length} models.`, 'ok');
   }
 
-  function buildSystemPrompt(isVariation) {
+  function buildDeconstructPrompt() {
+    const rules = [
+      'Convert the text below into plain, bare-bones factual notes in bullet form.',
+      'Strip ALL rhetorical framing, metaphors, headings (like "The Path Forward" or "Conclusion"), em-dashes, contrast lines ("not just X, but Y"), dramatic closers, and polished wording.',
+      'Keep every concrete fact, name, organization, statistic, date, place, and core argument accurately in simple everyday words.',
+      'Do not add new facts or commentary. Output ONLY the plain bullet notes.',
+    ];
+    if (!els.keepFormatting.checked) {
+      rules.push('Flatten markdown heading markers (like ##) into plain topic labels only if needed for grouping.');
+    }
+    return rules.join('\n- ');
+  }
+
+  function buildSystemPrompt(isVariation, fromNotes) {
     const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.natural;
     const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
 
     const rules = [
-      'You are an expert human editor who rewrites stiff, generic, or AI-sounding text so it reads naturally like a real person wrote it.',
-      `Voice & tone: ${toneGuide}`,
+      fromNotes
+        ? 'You are writing a fresh, plain-English draft based solely on the rough notes below. Write like a real person sitting down to explain the topic clearly.'
+        : 'You are a sharp human editor rewriting AI-sounding text so it reads like a real person wrote it directly.',
+      `Voice and tone: ${toneGuide}`,
       `Rewrite intensity: ${strength.guide}`,
-      'Break predictable AI cadence: mix short, direct sentences with longer flowing ones so the rhythm feels genuinely human.',
-      'Avoid overused AI clichés and filler transitions (such as: delve, tapestry, multifaceted, underscore, realm, embark, foster, leverage, seamless, harness, pivotal, testament, ever-evolving, holistic, moreover, furthermore, in conclusion, "it is important to note").',
-      'Prefer plain, concrete wording and active voice over bloated abstractions.',
+      'Hard rules against AI writing patterns (follow strictly):',
+      '1. Do NOT use em-dashes or parenthetical dash asides. Use commas, parentheses, or split into two normal sentences.',
+      '2. Do NOT use contrast templates such as "not just X, but Y", "not only X, but also Y", "requires more than X", "goes beyond X", or "isn\'t merely X". State the point directly instead.',
+      '3. Do NOT write a colon followed by a neat 3- or 4-item list of "-ing" phrases (like "systemic change: providing A, integrating B, offering C, and securing D"). Turn those into regular, uneven sentences.',
+      '4. Do NOT use dramatic or grandiose essay phrases (such as "bear truth to power", "record of history remains half-told", "essential pillars", "impunity prevails", "institutional safety net", "fragile protection", "lethal environments", "navigate", "a stark reminder", "a testament to", "shed light on", "pave the way").',
+      '5. Do NOT use stiff transition words or buzzwords (delve, tapestry, multifaceted, underscore, realm, embark, foster, leverage, seamless, harness, pivotal, ever-evolving, holistic, landscape, moreover, furthermore, nevertheless, consequently, in conclusion, ultimately, moving forward, "it is important to note").',
+      '6. Vary sentence length noticeably. Mix short, blunt sentences (4 to 9 words) with longer, relaxed ones (18 to 28 words). Avoid ending every paragraph with a neat inspirational takeaway.',
+      '7. Use ordinary, concrete verbs and direct phrasing. Simple words beat inflated ones.',
     ];
 
     if (els.keepFacts.checked) {
-      rules.push('Preserve every factual claim, statistic, name, quote, date, and core argument accurately. Do not invent facts.');
+      rules.push('Keep every factual claim, statistic, name, date, and core argument accurate. Never invent facts.');
     }
     if (els.keepFormatting.checked) {
-      rules.push('Preserve paragraph breaks, bullet lists, headings, and markdown structure from the original.');
+      rules.push('Keep paragraph breaks and structure, but rewrite cliché headings like "The Path Forward", "Conclusion", or "Final Thoughts" into plain grounded headings.');
+    } else {
+      rules.push('Output clean plain prose with natural paragraph breaks only. Do NOT include markdown headings (like ##), bold labels, or bullet symbols unless the content itself strictly needs a list.');
     }
     if (els.matchLength.checked) {
-      rules.push('Keep the rewritten length roughly similar to the original (within about ±15%).');
+      rules.push('Keep the total length roughly close to the original (within about 15 percent).');
     }
 
     const custom = els.customPrompt.value.trim();
@@ -704,11 +787,53 @@
     }
 
     if (isVariation) {
-      rules.push('Produce a fresh, noticeably different phrasing and sentence rhythm than a previous attempt.');
+      rules.push('Write a genuinely different version: change sentence openings, phrasing, and paragraph pacing compared to a standard draft.');
     }
 
-    rules.push('Output ONLY the rewritten text. Do not include greetings, explanations, labels, quotes around the output, or reasoning notes.');
-    return rules.join('\n- ');
+    rules.push('Output ONLY the final text. No preamble, no quotes around the output, no explanations, no commentary.');
+    return rules.join('\n');
+  }
+
+  function getSamplingParams(isVariation) {
+    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+    const manualTemp = Number(els.tempRange.value);
+    const baseTemp = manualTemp > 0 ? manualTemp : strength.temp;
+    const temperature = Math.min(1.4, Math.max(0.2, Number((baseTemp + (isVariation ? 0.12 : 0)).toFixed(2))));
+    const frequency_penalty = Math.min(1.0, Number((Number(els.freqPenaltyRange.value) + (isVariation ? 0.08 : 0)).toFixed(2)));
+    const presence_penalty = Math.min(1.0, Number((Number(els.presPenaltyRange.value) + (isVariation ? 0.08 : 0)).toFixed(2)));
+    return { temperature, frequency_penalty, presence_penalty };
+  }
+
+  async function extractPlainNotes(input, signal) {
+    const res = await fetch(`${GROQ_BASE}/chat/completions`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: state.model,
+        stream: false,
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: buildDeconstructPrompt() },
+          { role: 'user', content: input },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const msg = await readErrorMessage(res);
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+
+    const data = await res.json();
+    const content = cleanModelOutput(data.choices?.[0]?.message?.content || '').trim();
+    if (!content) {
+      throw new Error('Could not extract notes in step 1.');
+    }
+    return content;
   }
 
   async function runHumanize(isVariation) {
@@ -727,8 +852,8 @@
       return;
     }
 
-    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
-    const temperature = Math.min(1.05, strength.temp + (isVariation ? 0.12 : 0));
+    const useTwoPass = Boolean(els.twoPass && els.twoPass.checked);
+    const sampling = getSamplingParams(isVariation);
 
     if (state.controller) state.controller.abort();
     state.controller = new AbortController();
@@ -736,18 +861,47 @@
     state.lastOutput = '';
 
     setGenerating(true);
-    els.outputPlaceholder.classList.add('hidden');
+    els.outputPlaceholder.classList.remove('hidden');
+    els.outputPlaceholder.textContent = useTwoPass
+      ? 'Step 1/2: Stripping original phrasing down to bare notes…'
+      : 'Rewriting…';
     els.outputText.textContent = '';
-    els.outputText.classList.remove('hidden');
-    els.outputText.classList.add('streaming');
+    els.outputText.classList.add('hidden');
+    els.outputText.classList.remove('streaming');
     els.diffView.classList.add('hidden');
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
+    els.outputTellsBar.classList.add('hidden');
+    els.passIndicator.textContent = useTwoPass ? 'Two-pass → Groq API' : 'Direct browser → Groq API';
 
     const startTime = performance.now();
     let rawOutput = '';
 
     try {
+      let sourceForDraft = input;
+      let fromNotes = false;
+
+      if (useTwoPass) {
+        if (isVariation && state.lastNotes && state.lastInput === input) {
+          sourceForDraft = state.lastNotes;
+        } else {
+          sourceForDraft = await extractPlainNotes(input, state.controller.signal);
+          state.lastNotes = sourceForDraft;
+        }
+        fromNotes = true;
+        els.outputPlaceholder.textContent = 'Step 2/2: Drafting fresh human prose from notes…';
+      } else {
+        state.lastNotes = '';
+      }
+
+      els.outputPlaceholder.classList.add('hidden');
+      els.outputText.classList.remove('hidden');
+      els.outputText.classList.add('streaming');
+
+      const userMessage = fromNotes
+        ? `Write a natural, plain-English version using ONLY these notes (target around ${countWords(input)} words):\n\n${sourceForDraft}`
+        : `Rewrite the following text so it reads naturally like a real human wrote it:\n\n${input}`;
+
       const response = await fetch(`${GROQ_BASE}/chat/completions`, {
         method: 'POST',
         signal: state.controller.signal,
@@ -758,10 +912,12 @@
         body: JSON.stringify({
           model: state.model,
           stream: true,
-          temperature,
+          temperature: sampling.temperature,
+          frequency_penalty: sampling.frequency_penalty,
+          presence_penalty: sampling.presence_penalty,
           messages: [
-            { role: 'system', content: buildSystemPrompt(isVariation) },
-            { role: 'user', content: `Rewrite the following text:\n\n${input}` },
+            { role: 'system', content: buildSystemPrompt(isVariation, fromNotes) },
+            { role: 'user', content: userMessage },
           ],
         }),
       });
@@ -822,7 +978,7 @@
       }
 
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-      els.genTime.textContent = `${elapsed}s`;
+      els.genTime.textContent = `${elapsed}s${useTwoPass ? ' (2-pass)' : ''}`;
       els.genTime.classList.remove('hidden');
 
       updateOutputMetrics();
@@ -844,8 +1000,14 @@
         } else {
           clearOutputIfEmpty();
         }
+      } else if (err.status === 401) {
+        showAlert(`Invalid API key: ${err.message}`, 'error', 'Update key', openSettings);
+        clearOutputIfEmpty();
+      } else if (err.status === 404 || /model/i.test(err.message || '')) {
+        showAlert(`${err.message} Try picking another model in Settings.`, 'error', 'Open settings', openSettings);
+        clearOutputIfEmpty();
       } else {
-        showAlert(`Network error: ${err.message || 'Check your internet connection.'}`, 'error');
+        showAlert(`Error: ${err.message || 'Check your internet connection.'}`, 'error');
         clearOutputIfEmpty();
       }
     } finally {
@@ -873,6 +1035,7 @@
     els.outputText.classList.add('hidden');
     els.diffView.innerHTML = '';
     els.diffView.classList.add('hidden');
+    els.outputPlaceholder.textContent = 'Your rewritten text will stream here in real time.';
     els.outputPlaceholder.classList.remove('hidden');
     els.copyBtn.disabled = true;
     els.downloadBtn.disabled = true;
@@ -880,7 +1043,8 @@
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
     els.outputStats.textContent = '0 words';
-    renderInsights(els.outputInsights, '');
+    els.passIndicator.textContent = els.twoPass?.checked ? 'Two-pass → Groq API' : 'Direct browser → Groq API';
+    renderInsights(els.outputInsights, els.outputTellsBar, '');
   }
 
   function clearOutputIfEmpty() {
@@ -968,9 +1132,9 @@
     return trimmed ? trimmed.split(/\s+/).length : 0;
   }
 
-  function measureMetrics(text) {
+  function detectAITells(text) {
     const words = countWords(text);
-    if (!words) return { words: 0, rhythm: '—', cliches: 0 };
+    if (!words) return { words: 0, rhythm: '—', total: 0, breakdown: [] };
 
     const sentences = text
       .split(/[.!?]+/)
@@ -978,6 +1142,7 @@
       .filter((n) => n > 0);
 
     let rhythm = '—';
+    let flatRhythm = false;
     if (sentences.length >= 2) {
       const mean = sentences.reduce((a, b) => a + b, 0) / sentences.length;
       const variance = sentences.reduce((acc, n) => acc + (n - mean) ** 2, 0) / sentences.length;
@@ -985,7 +1150,39 @@
       const cv = mean ? std / mean : 0;
       if (cv >= 0.45) rhythm = 'Varied';
       else if (cv >= 0.25) rhythm = 'Moderate';
-      else rhythm = 'Flat';
+      else {
+        rhythm = 'Flat';
+        flatRhythm = sentences.length >= 3;
+      }
+    }
+
+    const breakdown = [];
+    let total = 0;
+
+    const emDashes = (text.match(/—/g) || []).length;
+    if (emDashes > 0) {
+      breakdown.push(`${emDashes} em-dash${emDashes === 1 ? '' : 'es'}`);
+      total += emDashes;
+    }
+
+    const headings = (text.match(CLICHE_HEADING_RE) || []).length;
+    if (headings > 0) {
+      breakdown.push(`${headings} cliché heading${headings === 1 ? '' : 's'}`);
+      total += headings;
+    }
+
+    const gerundLists = (text.match(COLON_GERUND_LIST_RE) || []).length;
+    if (gerundLists > 0) {
+      breakdown.push(`${gerundLists} colon -ing list${gerundLists === 1 ? '' : 's'}`);
+      total += gerundLists;
+    }
+
+    for (const pat of CONTRAST_PATTERNS) {
+      const count = (text.match(pat.re) || []).length;
+      if (count > 0) {
+        breakdown.push(`${count} ${pat.label}`);
+        total += count;
+      }
     }
 
     const lower = text.toLowerCase();
@@ -996,29 +1193,64 @@
       const matches = lower.match(re);
       if (matches) cliches += matches.length;
     }
+    if (cliches > 0) {
+      breakdown.push(`${cliches} AI phrase${cliches === 1 ? '' : 's'}`);
+      total += cliches;
+    }
 
-    return { words, rhythm, cliches };
+    if (flatRhythm) {
+      breakdown.push('uniform rhythm');
+      total += 1;
+    }
+
+    return { words, rhythm, total, breakdown };
   }
 
-  function renderInsights(container, text) {
-    const { rhythm, cliches } = measureMetrics(text);
+  function renderInsights(container, tellsBar, text) {
+    const { words, rhythm, total, breakdown } = detectAITells(text);
     const spans = container.querySelectorAll('strong');
     if (spans[0]) spans[0].textContent = rhythm;
-    if (spans[1]) spans[1].textContent = String(cliches);
+    if (spans[1]) {
+      spans[1].textContent = String(total);
+      spans[1].className = words ? (total === 0 ? 'tell-good' : 'tell-bad') : '';
+    }
+
+    if (!tellsBar) return;
+    tellsBar.innerHTML = '';
+    if (!words) {
+      tellsBar.classList.add('hidden');
+      return;
+    }
+
+    tellsBar.classList.remove('hidden');
+    if (total === 0) {
+      const chip = document.createElement('span');
+      chip.className = 'tell-tag clean';
+      chip.textContent = 'No structural AI tells flagged';
+      tellsBar.appendChild(chip);
+      return;
+    }
+
+    breakdown.forEach((label) => {
+      const chip = document.createElement('span');
+      chip.className = 'tell-tag';
+      chip.textContent = label;
+      tellsBar.appendChild(chip);
+    });
   }
 
   function updateInputMetrics() {
     const text = els.inputText.value;
     const words = countWords(text);
     els.inputStats.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
-    renderInsights(els.inputInsights, text);
+    renderInsights(els.inputInsights, els.inputTellsBar, text);
   }
 
   function updateOutputMetrics() {
     const outWords = countWords(state.lastOutput);
     const inWords = countWords(state.lastInput || els.inputText.value);
     els.outputStats.textContent = `${outWords} ${outWords === 1 ? 'word' : 'words'}`;
-    renderInsights(els.outputInsights, state.lastOutput);
+    renderInsights(els.outputInsights, els.outputTellsBar, state.lastOutput);
 
     if (outWords > 0 && inWords > 0) {
       const diff = outWords - inWords;

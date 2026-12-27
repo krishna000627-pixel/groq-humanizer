@@ -84,15 +84,19 @@
         </div>
 
         <div class="control-group toggles-group">
-          <span class="control-label">Preserve</span>
+          <span class="control-label">Options</span>
           <div class="chip-row">
+            <label class="chip" title="Step 1 extracts plain fact notes; Step 2 writes a fresh draft without seeing the original AI phrasing">
+              <input type="checkbox" id="twoPass" checked />
+              <span>Two-pass rewrite</span>
+            </label>
             <label class="chip">
               <input type="checkbox" id="keepFacts" checked />
               <span>Facts &amp; numbers</span>
             </label>
-            <label class="chip">
-              <input type="checkbox" id="keepFormatting" checked />
-              <span>Formatting</span>
+            <label class="chip" title="Keep markdown headings/lists like ##. Leave off to get clean plain prose.">
+              <input type="checkbox" id="keepFormatting" />
+              <span>Keep markdown</span>
             </label>
             <label class="chip">
               <input type="checkbox" id="matchLength" checked />
@@ -103,14 +107,49 @@
       </div>
 
       <details class="extra-instructions">
-        <summary>Optional custom instructions</summary>
+        <summary>Advanced tuning &amp; custom instructions</summary>
         <input
           type="text"
           id="customPrompt"
           class="text-input"
-          placeholder="e.g. Use British English, avoid contractions, sound like a newsletter writer…"
+          placeholder="e.g. Write like a field reporter, use British English, avoid metaphors…"
           maxlength="300"
         />
+        <div class="tuning-grid">
+          <div class="tuning-item">
+            <label for="tempRange" class="control-label">
+              Temperature: <strong id="tempLabel">Auto</strong>
+            </label>
+            <input type="range" id="tempRange" min="0" max="1.3" step="0.05" value="0" />
+            <div class="range-ticks" aria-hidden="true">
+              <span>Auto</span>
+              <span>0.65</span>
+              <span>1.3</span>
+            </div>
+          </div>
+          <div class="tuning-item">
+            <label for="freqPenaltyRange" class="control-label">
+              Frequency penalty: <strong id="freqPenaltyLabel">0.30</strong>
+            </label>
+            <input type="range" id="freqPenaltyRange" min="0" max="0.8" step="0.05" value="0.3" />
+            <div class="range-ticks" aria-hidden="true">
+              <span>0</span>
+              <span>0.4</span>
+              <span>0.8</span>
+            </div>
+          </div>
+          <div class="tuning-item">
+            <label for="presPenaltyRange" class="control-label">
+              Presence penalty: <strong id="presPenaltyLabel">0.25</strong>
+            </label>
+            <input type="range" id="presPenaltyRange" min="0" max="0.8" step="0.05" value="0.25" />
+            <div class="range-ticks" aria-hidden="true">
+              <span>0</span>
+              <span>0.4</span>
+              <span>0.8</span>
+            </div>
+          </div>
+        </div>
       </details>
     </section>
 
@@ -147,10 +186,11 @@
         <div class="pane-footer">
           <div class="insights" id="inputInsights">
             <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Common robotic/AI transition clichés detected">Clichés: <strong>0</strong></span>
+            <span title="Structural AI patterns (em-dashes, contrast frames, parallel gerund lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
           </div>
           <span class="shortcut-hint">Ctrl + Enter to humanize</span>
         </div>
+        <div id="inputTellsBar" class="tells-bar hidden"></div>
       </section>
 
       <!-- Output Pane -->
@@ -182,11 +222,12 @@
         <div class="pane-footer">
           <div class="insights" id="outputInsights">
             <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Common robotic/AI transition clichés detected">Clichés: <strong>0</strong></span>
+            <span title="Structural AI patterns (em-dashes, contrast frames, parallel gerund lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
             <span id="genTime" class="hidden"></span>
           </div>
-          <span class="privacy-note">Direct browser → Groq API</span>
+          <span class="privacy-note" id="passIndicator">Direct browser → Groq API</span>
         </div>
+        <div id="outputTellsBar" class="tells-bar hidden"></div>
       </section>
     </main>
 
@@ -213,7 +254,7 @@
         Bring your own <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq API key</a>.
         Your key stays in this browser (cookie or <code>localStorage</code>) and is never sent to any third-party server.
       </p>
-      <p class="footer-note">Rhythm &amp; cliché counts are simple local writing heuristics, not AI-detector scores.</p>
+      <p class="footer-note">Rhythm &amp; AI tell counts are local structural writing heuristics, not guaranteed AI-detector scores.</p>
     </footer>
   </div>
 

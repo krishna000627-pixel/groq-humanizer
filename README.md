@@ -7,9 +7,10 @@ A fast, zero-build static web app that rewrites stiff or robotic text into natur
 - **Bring Your Own Key (BYOK)**: Users enter their own free [Groq API key](https://console.groq.com/keys), saved in a browser cookie (`SameSite=Strict`, `Secure` on HTTPS, 30-day expiry) by default or in `localStorage`.
 - **No Backend Needed**: Calls `https://api.groq.com/openai/v1/chat/completions` directly via HTTPS with real-time streaming.
 - **Live Model Discovery**: Automatically fetches active chat models from your Groq account (defaults to `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, and `openai/gpt-oss-20b`).
-- **Tone & Strength Controls**: Natural, Casual, Professional, Academic, Concise, and Storytelling presets with Light / Balanced / Deep intensity.
-- **Preserve Toggles**: Keep facts & numbers, preserve formatting, and match input length.
-- **Diff View & Local Heuristics**: Compare changes word-by-word and inspect sentence rhythm and common AI cliché counts locally.
+- **Two-Pass Rewrite Pipeline**: Strips the original text down to bare plain-fact notes in Step 1 (breaking the AI sentence skeleton), then drafts fresh plain-English prose from those notes in Step 2.
+- **Anti-Structure Rules & AI Tells Checker**: Explicitly forbids em-dash asides, `"not just X, but Y"` / `"more than X"` contrasts, colon + parallel `-ing` lists, cliché headings (like `## The Path Forward`), and inflated essay phrases — and flags any that remain in a local badge strip.
+- **Advanced Sampling Controls**: Tune `temperature`, `frequency_penalty`, and `presence_penalty` inside *Advanced tuning & custom instructions*.
+- **Tone & Strength Controls**: Natural, Casual, Professional, Academic, Concise, and Storytelling presets with Light / Balanced / Deep intensity, plus an optional **Keep markdown** toggle (off by default for clean prose).
 - **History & Dark Mode**: Saves your last 15 rewrites locally with quick restore and export to `.txt`.
 
 ## Deploy to GitHub Pages
