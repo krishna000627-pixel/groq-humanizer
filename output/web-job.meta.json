@@ -1,17 +1,15 @@
 {
-  "cacheKey": "47f96e45240d0dcf",
+  "cacheKey": "71d58396c0fa2016",
   "model": "humarin/chatgpt_paraphraser_on_T5_base",
   "strength": "balanced",
   "translateHops": "none",
   "stripHeadings": true,
   "mtApplied": false,
-  "totalSentences": 21,
+  "totalSentences": 71,
   "cacheHits": 0,
-  "freshRuns": 21,
-  "cacheStoreSize": 24,
-  "missingNumbers": [
-    "1914"
-  ],
-  "elapsedSeconds": 50.9,
-  "updatedAt": "2026-12-27T09:55:33Z"
+  "freshRuns": 71,
+  "cacheStoreSize": 95,
+  "missingNumbers": [],
+  "elapsedSeconds": 97.4,
+  "updatedAt": "2026-12-27T10:09:06Z"
 }
