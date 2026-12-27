@@ -3,40 +3,34 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Humanize — Gemini &amp; Keyless Text Humanizer</title>
-  <meta name="description" content="Rephrase and back-translate text directly in your browser using keyless tools or your own Gemini API key." />
+  <title>Humanize — T5-base Pipeline</title>
+  <meta name="description" content="Full-phase T5-base humanizer powered by GitHub Actions with exact sentence and run cache tracking." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231d4ed8'/><path d='M9 22V10h3v4.8h8V10h3v12h-3v-4.6h-8V22H9z' fill='white'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=6.0" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Header -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v5.0</span></h1>
-          <p class="brand-sub">T5-base (GitHub Actions), Keyless MT, or Gemini API</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v6.0</span></h1>
+          <p class="brand-sub">Full-phase T5-base + exact cache store</p>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="historyBtn" class="btn btn-ghost" title="Recent rewrites" aria-haspopup="dialog" aria-controls="historyDrawer">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-            <path d="M12 7v5l4 2" />
-          </svg>
-          <span>History</span>
-          <span id="historyCount" class="badge hidden">0</span>
+        <button type="button" id="cacheBtn" class="btn btn-ghost" title="Open Cache Store" aria-haspopup="dialog" aria-controls="cacheDrawer">
+          <span>Cache</span>
+          <span id="cacheCount" class="badge">0</span>
         </button>
 
         <button type="button" id="keyBtn" class="btn btn-outline key-status" aria-haspopup="dialog" aria-controls="settingsModal">
           <span class="status-dot" id="keyDot" aria-hidden="true"></span>
-          <span id="keyBtnLabel">Keys &amp; Setup</span>
+          <span id="keyBtnLabel">GitHub Token</span>
         </button>
 
         <button type="button" id="themeBtn" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
@@ -51,46 +45,29 @@
       </div>
     </header>
 
-    <!-- Controls Bar -->
-    <section class="controls-bar" aria-label="Rewrite settings">
-      <div class="controls-top-grid">
+    <section class="controls-bar" aria-label="T5-base pipeline settings">
+      <div class="controls-grid">
         <div class="control-group">
-          <span class="control-label">Engine</span>
-          <div class="segmented" role="radiogroup" aria-label="Rewrite engine" id="engineGroup">
-            <button type="button" class="seg-btn active" data-engine="keyless" role="radio" aria-checked="true">Keyless</button>
-            <button type="button" class="seg-btn" data-engine="gemini" role="radio" aria-checked="false">Gemini API</button>
-            <button type="button" class="seg-btn" data-engine="t5action" role="radio" aria-checked="false">T5-base (GH Action)</button>
-          </div>
-        </div>
-
-        <div class="control-group">
-          <label for="translateSelect" class="control-label">Round-trip translation (Keyless MT)</label>
-          <select id="translateSelect" class="select-input" aria-label="Round-trip translation path">
-            <option value="none">Off (rephrase only)</option>
-            <option value="de" selected>EN → DE → EN (clean &amp; accurate)</option>
-            <option value="fr">EN → FR → EN (smooth phrasing)</option>
-            <option value="es">EN → ES → EN (natural flow)</option>
-            <option value="ja">EN → JA → EN (stronger shift)</option>
-            <option value="de,fr">EN → DE → FR → EN (double hop)</option>
-            <option value="ja,de">EN → JA → DE → EN (strongest double hop)</option>
+          <label for="t5ModelSelect" class="control-label">T5-base Model</label>
+          <select id="t5ModelSelect" class="select-input">
+            <option value="humarin/chatgpt_paraphraser_on_T5_base">humarin/chatgpt_paraphraser_on_T5_base</option>
+            <option value="Vamsi/T5_Paraphrase_Paws">Vamsi/T5_Paraphrase_Paws</option>
           </select>
         </div>
-      </div>
 
-      <div class="control-group">
-        <span class="control-label">Tone</span>
-        <div class="segmented" role="radiogroup" aria-label="Tone preset" id="toneGroup">
-          <button type="button" class="seg-btn active" data-tone="plain" role="radio" aria-checked="true">Plain</button>
-          <button type="button" class="seg-btn" data-tone="natural" role="radio" aria-checked="false">Natural</button>
-          <button type="button" class="seg-btn" data-tone="casual" role="radio" aria-checked="false">Casual</button>
-          <button type="button" class="seg-btn" data-tone="professional" role="radio" aria-checked="false">Professional</button>
-          <button type="button" class="seg-btn" data-tone="academic" role="radio" aria-checked="false">Academic</button>
-          <button type="button" class="seg-btn" data-tone="concise" role="radio" aria-checked="false">Concise</button>
+        <div class="control-group">
+          <label for="translateSelect" class="control-label">Round-trip MT</label>
+          <select id="translateSelect" class="select-input">
+            <option value="none">Off (T5-base only)</option>
+            <option value="de">EN → DE → EN</option>
+            <option value="fr">EN → FR → EN</option>
+            <option value="es">EN → ES → EN</option>
+            <option value="ja">EN → JA → EN</option>
+            <option value="de,fr">EN → DE → FR → EN</option>
+          </select>
         </div>
-      </div>
 
-      <div class="controls-row-secondary">
-        <div class="control-group slider-group">
+        <div class="control-group">
           <label for="strengthRange" class="control-label">
             Strength: <strong id="strengthLabel">Balanced</strong>
           </label>
@@ -102,94 +79,29 @@
           </div>
         </div>
 
-        <div class="control-group" id="geminiModelGroup">
-          <label for="modelQuickSelect" class="control-label">Gemini Model</label>
-          <select id="modelQuickSelect" class="select-input" aria-label="Gemini model"></select>
-        </div>
-
-        <div class="control-group hidden" id="t5ModelGroup">
-          <label for="t5ModelSelect" class="control-label">T5-base Model</label>
-          <select id="t5ModelSelect" class="select-input" aria-label="T5-base model">
-            <option value="humarin/chatgpt_paraphraser_on_T5_base">ChatGPT Paraphraser T5-base</option>
-            <option value="Vamsi/T5_Paraphrase_Paws">T5 Paraphrase PAWS</option>
-          </select>
-        </div>
-
-        <div class="control-group toggles-group">
+        <div class="control-group">
           <span class="control-label">Options</span>
           <div class="chip-row">
-            <label class="chip" id="pipelineChip" title="6-step pipeline: reads, rephrases, reshapes/merges, optional back-translation, meaning check, and polish">
-              <input type="checkbox" id="usePipeline" checked />
-              <span>Sentence pipeline</span>
+            <label class="chip">
+              <input type="checkbox" id="stripHeadings" checked />
+              <span>Strip headings</span>
             </label>
             <label class="chip">
-              <input type="checkbox" id="keepFacts" checked />
-              <span>Facts &amp; numbers</span>
-            </label>
-            <label class="chip" title="Keep markdown headings/lists like ##. Leave off for clean plain prose.">
-              <input type="checkbox" id="keepFormatting" />
-              <span>Keep markdown</span>
-            </label>
-            <label class="chip">
-              <input type="checkbox" id="useContractions" checked />
-              <span>Contractions</span>
+              <input type="checkbox" id="useCache" checked />
+              <span>Use cache</span>
             </label>
           </div>
         </div>
       </div>
-
-      <details class="extra-instructions" id="advancedDetails">
-        <summary>Advanced Gemini tuning &amp; custom instructions</summary>
-        <input
-          type="text"
-          id="customPrompt"
-          class="text-input"
-          placeholder="e.g. Write like a field reporter, use British English, avoid metaphors…"
-          maxlength="300"
-        />
-        <div class="tuning-grid">
-          <div class="tuning-item">
-            <label for="tempRange" class="control-label">
-              Temperature: <strong id="tempLabel">Auto (0.72)</strong>
-            </label>
-            <input type="range" id="tempRange" min="0" max="1.4" step="0.05" value="0" />
-            <div class="range-ticks" aria-hidden="true">
-              <span>Auto</span>
-              <span>0.7</span>
-              <span>1.4</span>
-            </div>
-          </div>
-          <div class="tuning-item">
-            <label for="topPRange" class="control-label">
-              Top-P: <strong id="topPLabel">0.95</strong>
-            </label>
-            <input type="range" id="topPRange" min="0.5" max="1" step="0.05" value="0.95" />
-            <div class="range-ticks" aria-hidden="true">
-              <span>0.5</span>
-              <span>0.75</span>
-              <span>1.0</span>
-            </div>
-          </div>
-          <div class="tuning-item">
-            <span class="control-label">Google Translate helper</span>
-            <button type="button" id="googleBridgeTopBtn" class="btn btn-outline btn-sm" style="width: fit-content; margin-top: 2px;">
-              Open in Google Translate ↗
-            </button>
-          </div>
-        </div>
-      </details>
     </section>
 
-    <!-- Error / Notice Banner -->
     <div id="alertBanner" class="alert hidden" role="alert">
       <span id="alertText"></span>
       <button type="button" id="alertAction" class="btn btn-sm btn-ghost hidden"></button>
       <button type="button" id="alertDismiss" class="btn btn-icon btn-sm" aria-label="Dismiss alert">×</button>
     </div>
 
-    <!-- Workspace -->
     <main class="workspace">
-      <!-- Input Pane -->
       <section class="pane" aria-label="Original text">
         <div class="pane-header">
           <div class="pane-title-wrap">
@@ -197,7 +109,6 @@
             <span class="meta-pill" id="inputStats">0 words</span>
           </div>
           <div class="pane-actions">
-            <button type="button" id="sampleBtn" class="btn btn-ghost btn-sm">Sample</button>
             <button type="button" id="pasteBtn" class="btn btn-ghost btn-sm">Paste</button>
             <button type="button" id="clearBtn" class="btn btn-ghost btn-sm">Clear</button>
           </div>
@@ -206,34 +117,29 @@
         <textarea
           id="inputText"
           class="editor"
-          placeholder="Paste AI-generated or stiff text here. Works immediately in Keyless mode with rephrase + free round-trip translation, or switch to Gemini API…"
+          placeholder="Paste text here to run the full-phase T5-base pipeline…"
           spellcheck="true"
         ></textarea>
 
         <div class="pane-footer">
-          <div class="insights" id="inputInsights">
-            <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Structural AI patterns (em-dashes, contrast frames, parallel lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
-          </div>
-          <span class="shortcut-hint">Ctrl + Enter to humanize</span>
+          <span id="inputKeyPreview" class="mono">key: —</span>
+          <span class="shortcut-hint">Ctrl + Enter</span>
         </div>
-        <div id="inputTellsBar" class="tells-bar hidden"></div>
       </section>
 
-      <!-- Output Pane -->
-      <section class="pane pane-output" aria-label="Humanized text">
+      <section class="pane" aria-label="Humanized output">
         <div class="pane-header">
           <div class="pane-title-wrap">
             <h2 class="pane-title">Humanized</h2>
             <span class="meta-pill" id="outputStats">0 words</span>
             <span class="meta-pill delta hidden" id="wordDelta"></span>
+            <span class="meta-pill cache-pill hidden" id="cacheStatusPill"></span>
           </div>
           <div class="pane-actions">
             <div class="mini-tabs" role="tablist" aria-label="Output view">
               <button type="button" class="mini-tab active" data-view="clean" role="tab" aria-selected="true">Clean</button>
               <button type="button" class="mini-tab" data-view="diff" role="tab" aria-selected="false">Diff</button>
             </div>
-            <button type="button" id="googleBridgeBtn" class="btn btn-ghost btn-sm" title="Send current text to Google Translate for free round-trip translation" disabled>G-Translate</button>
             <button type="button" id="copyBtn" class="btn btn-ghost btn-sm" disabled>Copy</button>
             <button type="button" id="downloadBtn" class="btn btn-ghost btn-sm" disabled>Save .txt</button>
           </div>
@@ -241,7 +147,7 @@
 
         <div id="outputWrap" class="output-wrap">
           <div id="outputPlaceholder" class="output-placeholder">
-            Your humanized text will appear here. Ready to run in <strong>Keyless mode</strong> right now—no API key needed.
+            Output appears here after running T5-base (or instantly from the exact Cache Store).
           </div>
 
           <div id="pipelineCard" class="pipeline-card hidden" aria-live="polite">
@@ -249,204 +155,127 @@
               <div class="pipeline-status-wrap">
                 <span class="pipeline-icon" id="pipelineIcon" aria-hidden="true"></span>
                 <div>
-                  <div class="pipeline-title" id="pipelineTitle">Processing…</div>
-                  <div class="pipeline-sub" id="pipelineSub">Preparing pipeline</div>
+                  <div class="pipeline-title" id="pipelineTitle">Running…</div>
+                  <div class="pipeline-sub" id="pipelineSub">Preparing</div>
                 </div>
               </div>
               <div class="pipeline-head-right">
                 <a id="actionRunLink" class="btn btn-ghost btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Logs ↗</a>
                 <span class="pipeline-timer" id="pipelineTimer">0:00</span>
-                <button type="button" id="pipelineToggleBtn" class="btn btn-ghost btn-sm hidden">Steps</button>
+                <button type="button" id="pipelineToggleBtn" class="btn btn-ghost btn-sm hidden">Hide</button>
               </div>
             </div>
             <div class="pipeline-track" aria-hidden="true">
               <div class="pipeline-fill" id="pipelineFill"></div>
             </div>
             <div class="pipeline-steps" id="pipelineSteps">
-              <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span id="step1Text">Reading your text</span></div>
-              <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span id="rewriteStepText">Rephrasing sentences</span></div>
-              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span id="step3Text">Reshaping &amp; keeping meaning</span></div>
-              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span id="translateStepText">Round-trip translating</span></div>
-              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span id="step5Text">Checking it reads human</span></div>
-              <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span id="step6Text">Ready</span></div>
+              <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span>1. Checking exact cache store</span></div>
+              <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span>2. Uploading text to GitHub</span></div>
+              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span>3. Starting T5-base workflow</span></div>
+              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span>4. Running T5-base + sentence cache</span></div>
+              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span>5. Verifying output &amp; saving cache</span></div>
+              <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span>6. Ready</span></div>
             </div>
           </div>
 
           <div id="outputText" class="output-content hidden" contenteditable="true" spellcheck="true" aria-label="Humanized text (editable)"></div>
-          <div id="diffView" class="output-content diff-content hidden"></div>
+          <div id="diffView" class="output-content hidden"></div>
         </div>
 
         <div class="pane-footer">
-          <div class="insights" id="outputInsights">
-            <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Structural AI patterns (em-dashes, contrast frames, parallel lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
-            <span id="genTime" class="hidden"></span>
-          </div>
-          <span class="privacy-note" id="passIndicator">Keyless → MyMemory MT</span>
+          <span id="metaSummary" class="mono">cache hits: —</span>
+          <span id="genTime" class="mono"></span>
         </div>
-        <div id="outputTellsBar" class="tells-bar hidden"></div>
       </section>
     </main>
 
-    <!-- Primary Action Bar -->
     <div class="action-bar">
       <button type="button" id="humanizeBtn" class="btn btn-primary btn-lg">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-        </svg>
         <span id="humanizeLabel">Humanize Text</span>
       </button>
-
-      <button type="button" id="stopBtn" class="btn btn-danger btn-lg hidden">
-        Stop
-      </button>
-
-      <button type="button" id="retryBtn" class="btn btn-outline btn-lg hidden">
-        Try another variation
-      </button>
-
-      <button type="button" id="pullLatestBtn" class="btn btn-outline btn-lg hidden">
-        Fetch latest T5 output
-      </button>
+      <button type="button" id="stopBtn" class="btn btn-danger btn-lg hidden">Stop</button>
+      <button type="button" id="rerunBtn" class="btn btn-outline btn-lg hidden">Re-run (fresh)</button>
+      <button type="button" id="pullLatestBtn" class="btn btn-outline btn-lg hidden">Fetch latest output</button>
     </div>
-
-    <footer class="footer">
-      <p>
-        <strong>Keyless mode</strong> needs no account (rephrases locally + optional free MyMemory round-trip translation).
-        For AI mode, bring your own free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini API key</a>.
-      </p>
-      <p class="footer-note">Rhythm &amp; AI tell counts are local structural writing heuristics, not guaranteed AI-detector scores.</p>
-    </footer>
   </div>
 
   <!-- Settings Modal -->
   <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
     <form method="dialog" class="modal-card" id="settingsForm">
       <div class="modal-header">
-        <h2 id="settingsTitle">Keys &amp; Connection Settings</h2>
+        <h2 id="settingsTitle">GitHub Actions Connection</h2>
         <button type="button" class="btn btn-icon" id="closeSettingsBtn" aria-label="Close settings">×</button>
       </div>
 
       <div class="modal-body">
-        <div class="settings-section">
-          <div class="section-heading">T5-base via GitHub Actions</div>
-          <div class="field">
-            <label for="ghTokenInput" class="field-label">GitHub Token (Fine-grained PAT)</label>
-            <div class="input-with-btn">
-              <input
-                type="password"
-                id="ghTokenInput"
-                class="text-input mono"
-                placeholder="github_pat_..."
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <button type="button" id="toggleGhVisBtn" class="btn btn-ghost btn-sm">Show</button>
-            </div>
-            <p class="field-help">
-              Create at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub Tokens</a>
-              with <strong>Contents: Read &amp; write</strong> and <strong>Actions: Read &amp; write</strong> on this repo only.
-            </p>
+        <div class="field">
+          <label for="ghTokenInput" class="field-label">Fine-grained GitHub Token</label>
+          <div class="input-with-btn">
+            <input
+              type="password"
+              id="ghTokenInput"
+              class="text-input mono"
+              placeholder="github_pat_..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="toggleGhVisBtn" class="btn btn-ghost btn-sm">Show</button>
           </div>
-          <div class="field-row-2">
-            <div class="field">
-              <label for="ghRepoInput" class="field-label">Repository</label>
-              <input type="text" id="ghRepoInput" class="text-input mono" value="krishna000627-pixel/groq-humanizer" spellcheck="false" />
-            </div>
-            <div class="field">
-              <label for="ghBranchInput" class="field-label">Branch</label>
-              <input type="text" id="ghBranchInput" class="text-input mono" value="main" spellcheck="false" />
-            </div>
-          </div>
+          <p class="field-help">
+            Create at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub Tokens</a>
+            with <strong>Contents: Read &amp; write</strong> and <strong>Actions: Read &amp; write</strong> on this repo only.
+          </p>
         </div>
 
-        <hr class="modal-divider" />
-
-        <div class="settings-section">
-          <div class="section-heading">Gemini API (optional)</div>
+        <div class="field-row-2">
           <div class="field">
-            <label for="apiKeyInput" class="field-label">Gemini API Key</label>
-            <div class="input-with-btn">
-              <input
-                type="password"
-                id="apiKeyInput"
-                class="text-input mono"
-                placeholder="AIza..."
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-sm">Show</button>
-            </div>
-            <p class="field-help">
-              Free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
-            </p>
+            <label for="ghRepoInput" class="field-label">Repository</label>
+            <input type="text" id="ghRepoInput" class="text-input mono" value="krishna000627-pixel/groq-humanizer" spellcheck="false" />
           </div>
-
           <div class="field">
-            <div class="field-label-row">
-              <label for="modelSelect" class="field-label">Gemini Model</label>
-              <button type="button" id="refreshModelsBtn" class="btn btn-ghost btn-sm">Refresh list</button>
-            </div>
-            <select id="modelSelect" class="select-input full-width"></select>
-            <input
-              type="text"
-              id="customModelInput"
-              class="text-input mono hidden"
-              placeholder="Enter custom Gemini model ID"
-            />
-            <p class="field-help" id="modelStatus">
-              Loads your account's live Gemini model list after verifying your key.
-            </p>
+            <label for="ghBranchInput" class="field-label">Branch</label>
+            <input type="text" id="ghBranchInput" class="text-input mono" value="main" spellcheck="false" />
           </div>
         </div>
 
         <div class="field">
-          <label for="keyStorageSelect" class="field-label">Token &amp; Key Storage</label>
+          <label for="keyStorageSelect" class="field-label">Token Storage</label>
           <select id="keyStorageSelect" class="select-input full-width">
             <option value="cookie">Browser Cookie (30 days, SameSite=Strict)</option>
-            <option value="localStorage">localStorage (persistent in this browser)</option>
+            <option value="localStorage">localStorage (this browser)</option>
           </select>
-          <p class="field-help" id="storageHelp">
-            Scoped to this site path, expires in 30 days, uses <code>SameSite=Strict</code> and <code>Secure</code> on HTTPS.
-          </p>
-        </div>
-
-        <div class="privacy-box">
-          <strong>Privacy &amp; security:</strong> This site has no backend server. Your GitHub token and Gemini key stay
-          strictly in this browser (path-scoped cookie or <code>localStorage</code>) and are sent only to
-          <code>api.github.com</code> / <code>generativelanguage.googleapis.com</code>. Don't save tokens on shared computers.
+          <p class="field-help" id="storageHelp"></p>
         </div>
 
         <p id="settingsFeedback" class="feedback hidden"></p>
       </div>
 
       <div class="modal-footer">
-        <button type="button" id="clearKeyBtn" class="btn btn-ghost danger-text">Clear keys</button>
+        <button type="button" id="clearKeyBtn" class="btn btn-ghost danger-text">Remove token</button>
         <div class="modal-footer-right">
           <button type="button" id="testKeyBtn" class="btn btn-outline">Test &amp; Save</button>
-          <button type="submit" id="saveSettingsBtn" class="btn btn-primary">Save</button>
+          <button type="submit" class="btn btn-primary">Save</button>
         </div>
       </div>
     </form>
   </dialog>
 
-  <!-- History Drawer -->
-  <dialog id="historyDrawer" class="drawer" aria-labelledby="historyTitle">
+  <!-- Cache Store Drawer -->
+  <dialog id="cacheDrawer" class="drawer" aria-labelledby="cacheTitle">
     <div class="drawer-card">
       <div class="modal-header">
-        <h2 id="historyTitle">Recent Rewrites</h2>
+        <h2 id="cacheTitle">Exact Cache Store</h2>
         <div class="drawer-header-actions">
-          <button type="button" id="clearHistoryBtn" class="btn btn-ghost btn-sm danger-text">Clear all</button>
-          <button type="button" id="closeHistoryBtn" class="btn btn-icon" aria-label="Close history">×</button>
+          <button type="button" id="clearCacheBtn" class="btn btn-ghost btn-sm danger-text">Clear all</button>
+          <button type="button" id="closeCacheBtn" class="btn btn-icon" aria-label="Close cache">×</button>
         </div>
       </div>
-      <div id="historyList" class="drawer-body"></div>
+      <div id="cacheList" class="drawer-body"></div>
     </div>
   </dialog>
 
-  <!-- Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=5.0"></script>
+  <script src="app.js?v=6.0"></script>
 </body>
 </html>

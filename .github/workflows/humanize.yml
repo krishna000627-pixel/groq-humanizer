@@ -19,7 +19,7 @@ on:
           - "humarin/chatgpt_paraphraser_on_T5_base"
           - "Vamsi/T5_Paraphrase_Paws"
       translate_hops:
-        description: "Optional MyMemory round-trip translation after T5 (e.g. none, de, fr, ja, de,fr)"
+        description: "Optional MyMemory round-trip translation after T5"
         required: false
         type: choice
         default: "none"
@@ -31,7 +31,7 @@ on:
           - "ja"
           - "de,fr"
       strength:
-        description: "Paraphrase diversity (light, balanced, deep)"
+        description: "Paraphrase mode (light, balanced, deep)"
         required: false
         type: choice
         default: "balanced"
@@ -44,6 +44,11 @@ on:
         required: false
         type: boolean
         default: true
+      bypass_cache:
+        description: "Ignore sentence cache and re-generate all sentences fresh"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -70,26 +75,35 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-t5-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v1
+          key: hf-t5-model-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v1
           restore-keys: |
-            hf-t5-
+            hf-t5-model-
+
+      - name: Restore & save exact sentence cache
+        uses: actions/cache@v4
+        with:
+          path: .t5-cache
+          key: hf-t5-sentcache-${{ github.run_id }}
+          restore-keys: |
+            hf-t5-sentcache-
 
       - name: Install Python dependencies (CPU PyTorch)
         run: |
           pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
           pip install --no-cache-dir -r scripts/requirements.txt
 
-      - name: Run T5-base line-by-line humanizer
+      - name: Run full-phase T5-base humanizer
         env:
           INPUT_FILE: ${{ inputs.input_file || '' }}
           MODEL_NAME: ${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}
           TRANSLATE_HOPS: ${{ inputs.translate_hops || 'none' }}
           STRENGTH: ${{ inputs.strength || 'balanced' }}
           STRIP_HEADINGS: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.strip_headings) || 'true' }}
+          BYPASS_CACHE: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.bypass_cache) || 'false' }}
         run: |
           python scripts/humanize_t5.py
 
-      - name: Commit humanized output
+      - name: Commit humanized output & cache metadata
         run: |
           if [ -n "$(git status --porcelain output/)" ]; then
             git config user.name "github-actions[bot]"
