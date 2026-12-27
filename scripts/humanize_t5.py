@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Finalized Hybrid Humanizer: BART-paraphrase -> Humarin T5-base (1x or 2x Humarin).
-Includes invented-name blocker, negation/number guards, standalone title stripping,
-auto ~380-word chunking, and exact sentence cache tracking."""
+"""v10.0 Offline Humanizer: BART-paraphrase -> Humarin T5-base (1x/2x) -> OPUS-MT round-trip.
+Zero external API quotas, invented-name blocker, negation/number guards,
+standalone title stripping, auto ~380-word chunking, and exact sentence cache tracking."""
 
 from __future__ import annotations
 
 import collections
 import gc
 import hashlib
-import html
 import json
 import os
 import re
 import sys
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 import torch
@@ -29,10 +26,15 @@ CACHE_FILE = CACHE_DIR / "sentence_cache.json"
 
 BART_ID = "eugenesiow/bart-paraphrase"
 HUMARIN_ID = "humarin/chatgpt_paraphraser_on_T5_base"
+OPUS_PAIRS: dict[str, tuple[str, str]] = {
+    "de": ("Helsinki-NLP/opus-mt-en-de", "Helsinki-NLP/opus-mt-de-en"),
+    "fr": ("Helsinki-NLP/opus-mt-en-fr", "Helsinki-NLP/opus-mt-fr-en"),
+    "es": ("Helsinki-NLP/opus-mt-en-es", "Helsinki-NLP/opus-mt-es-en"),
+}
 
 PASSES = 1 if str(os.environ.get("PASSES", "2")).strip() == "1" else 2
 INPUT_FILE = os.environ.get("INPUT_FILE", "").strip()
-TRANSLATE_HOPS = os.environ.get("TRANSLATE_HOPS", "none").strip().lower()
+TRANSLATE_HOPS = os.environ.get("TRANSLATE_HOPS", "de").strip().lower()
 STRENGTH = os.environ.get("STRENGTH", "balanced").strip().lower()
 STRIP_HEADINGS = os.environ.get("STRIP_HEADINGS", "true").strip().lower() != "false"
 BYPASS_CACHE = os.environ.get("BYPASS_CACHE", "false").strip().lower() == "true"
@@ -84,8 +86,14 @@ POLISH_REPLACEMENTS = [
 
 
 def resolve_pass_chain(passes: int) -> list[str]:
-    """1x = BART -> Humarin; 2x = BART -> Humarin -> Humarin (never re-runs BART)."""
+    """1x = BART -> Humarin; 2x = BART -> Humarin -> Humarin."""
     return [BART_ID, HUMARIN_ID] if passes <= 1 else [BART_ID, HUMARIN_ID, HUMARIN_ID]
+
+
+def resolve_mt_langs(hops_spec: str) -> list[str]:
+    if not hops_spec or hops_spec == "none":
+        return []
+    return [lang.strip() for lang in hops_spec.split(",") if lang.strip() in OPUS_PAIRS]
 
 
 def is_standalone_title(line: str, idx: int) -> bool:
@@ -124,8 +132,8 @@ def load_cache() -> dict[str, str]:
 
 def save_cache(cache: dict[str, str]) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    if len(cache) > 8000:
-        keys = list(cache.keys())[-8000:]
+    if len(cache) > 10000:
+        keys = list(cache.keys())[-10000:]
         cache = {k: cache[k] for k in keys}
     CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -177,16 +185,16 @@ def split_sentences(paragraph: str, max_words: int = 40) -> list[str]:
     return expanded
 
 
-def parse_paragraphs(text: str, max_words: int = 40) -> list[list[str]]:
+def parse_paragraphs(text: str, strip_titles: bool = True, max_words: int = 40) -> list[list[str]]:
     blocks: list[str] = []
     raw_lines = [l.strip() for l in text.splitlines() if l.strip()]
     for idx, line in enumerate(raw_lines):
         if MD_HEADING_RE.match(line):
-            if STRIP_HEADINGS:
+            if strip_titles:
                 continue
             blocks.append(line)
             continue
-        if STRIP_HEADINGS and is_standalone_title(line, idx):
+        if strip_titles and is_standalone_title(line, idx):
             print(f"  Stripped standalone title: {line}")
             continue
         blocks.append(line)
@@ -250,7 +258,6 @@ def word_list(s: str) -> list[str]:
 
 
 def extract_proper_terms(sentence: str) -> set[str]:
-    """Extract mid-sentence proper nouns and all-caps acronyms (e.g. UNESCO, Gaza, Akleh)."""
     tokens = re.findall(r"\b[A-Z][A-Za-z0-9-]{1,}\b", sentence)
     if not tokens:
         return set()
@@ -266,23 +273,25 @@ def extract_proper_terms(sentence: str) -> set[str]:
 
 
 def find_invented_names(source_text: str, candidate_text: str) -> list[str]:
-    """Detect capitalized proper nouns or Mr./Mrs./Dr. names absent from the source text."""
     src_lower = source_text.lower()
     invented: set[str] = set()
-
     for m in HONORIFIC_RE.finditer(candidate_text):
         phrase = m.group(0)
         if phrase.lower() not in src_lower:
             invented.add(phrase)
-
     for tok in extract_proper_terms(candidate_text):
         if len(tok) <= 2 and not tok.isupper():
             continue
         if tok.lower() not in src_lower:
-            # Skip simple words appearing lowercase in source (e.g. sentence-boundary capitalization)
             invented.add(tok)
-
     return sorted(invented)
+
+
+def polish_text(text: str) -> str:
+    cleaned = text.strip()
+    for pat, rep in POLISH_REPLACEMENTS:
+        cleaned = pat.sub(rep, cleaned)
+    return cleaned.strip()
 
 
 def score_candidate(original: str, candidate: str) -> float:
@@ -295,7 +304,6 @@ def score_candidate(original: str, candidate: str) -> float:
     cw_list = word_list(cand)
     ratio = len(cw_list) / max(1, len(ow_list))
 
-    # Length faithfulness
     if 0.68 <= ratio <= 1.40:
         score += 2.0
     elif 0.50 <= ratio <= 1.65:
@@ -303,7 +311,6 @@ def score_candidate(original: str, candidate: str) -> float:
     else:
         score -= 4.5
 
-    # Exact numbers/years preserved
     orig_nums = set(NUMBER_RE.findall(original))
     if orig_nums:
         kept = sum(1 for n in orig_nums if n in cand)
@@ -311,7 +318,6 @@ def score_candidate(original: str, candidate: str) -> float:
         if kept < len(orig_nums):
             score -= (len(orig_nums) - kept) * 4.5
 
-    # Original proper nouns/acronyms preserved
     proper = extract_proper_terms(original)
     if proper:
         cand_lower = cand.lower()
@@ -320,28 +326,21 @@ def score_candidate(original: str, candidate: str) -> float:
         if kept_names < len(proper):
             score -= (len(proper) - kept_names) * 4.0
 
-    # HARD blocker against invented fake names (e.g. Mr. Williams, Alan Henik)
     invented = find_invented_names(original, cand)
     for item in invented:
-        if "." in item:
-            score -= 12.0  # invented Mr./Mrs./Dr. honorific
-        else:
-            score -= 8.0
+        score -= 12.0 if "." in item else 8.0
 
-    # Negation / polarity preservation
     orig_negs = sum(1 for w in ow_list if w in NEGATION_WORDS)
     cand_negs = sum(1 for w in cw_list if w in NEGATION_WORDS)
     if orig_negs != cand_negs:
         score -= abs(orig_negs - cand_negs) * 2.5
 
-    # Penalize repeated word loops
     orig_counts = collections.Counter(w for w in ow_list if len(w) >= 5)
     cand_counts = collections.Counter(w for w in cw_list if len(w) >= 5)
     for w, count in cand_counts.items():
         if count >= 2 and count > orig_counts.get(w, 0) + 1:
             score -= (count - orig_counts.get(w, 0)) * 3.0
 
-    # Reward meaningful rephrasing without drifting off-topic
     ow = set(ow_list)
     cw = set(cw_list)
     if ow and cw:
@@ -363,13 +362,6 @@ def score_candidate(original: str, candidate: str) -> float:
         score += 0.5
 
     return score
-
-
-def polish_text(text: str) -> str:
-    cleaned = text.strip()
-    for pat, rep in POLISH_REPLACEMENTS:
-        cleaned = pat.sub(rep, cleaned)
-    return cleaned.strip()
 
 
 def format_prompt(model_id: str, sentence: str) -> str:
@@ -442,50 +434,22 @@ def paraphrase_sentence(
     return polish_text(best)
 
 
-def translate_chunk_mymemory(text: str, src: str, dst: str) -> str:
-    params = urllib.parse.urlencode({"q": text, "langpair": f"{src}|{dst}"})
-    url = f"https://api.mymemory.translated.net/get?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": "humanize-pipeline/5.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    if data.get("quotaFinished"):
-        raise RuntimeError("MyMemory daily quota reached.")
-    translated = (data.get("responseData") or {}).get("translatedText", "")
-    if not translated:
-        raise RuntimeError("Empty MyMemory response.")
-    return html.unescape(translated).strip()
-
-
-def round_trip_translate(text: str, hops_spec: str) -> str:
-    if not hops_spec or hops_spec == "none":
-        return text
-    pivots = [p.strip() for p in hops_spec.split(",") if p.strip()]
-    chain = ["en", *pivots, "en"]
-    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
-    current = paragraphs
-
-    for i in range(len(chain) - 1):
-        src, dst = chain[i], chain[i + 1]
-        next_paras: list[str] = []
-        for para in current:
-            sents = split_sentences(para, 40)
-            chunks: list[str] = []
-            buf = ""
-            for s in sents:
-                if len(buf) + len(s) + 1 <= 360:
-                    buf = f"{buf} {s}".strip()
-                else:
-                    if buf:
-                        chunks.append(buf)
-                    buf = s[:360]
-            if buf:
-                chunks.append(buf)
-            out_chunks = [translate_chunk_mymemory(c, src, dst) for c in chunks]
-            next_paras.append(" ".join(out_chunks).strip())
-        current = next_paras
-        time.sleep(0.25)
-
-    return "\n\n".join(current)
+def opus_translate_batch(
+    sentences: list[str],
+    tokenizer: AutoTokenizer,
+    model: AutoModelForSeq2SeqLM,
+) -> list[str]:
+    if not sentences:
+        return []
+    out: list[str] = []
+    batch_size = 8
+    for i in range(0, len(sentences), batch_size):
+        batch = sentences[i : i + batch_size]
+        inputs = tokenizer(batch, return_tensors="pt", padding=True, truncation=True, max_length=256)
+        with torch.no_grad():
+            gen = model.generate(**inputs, max_new_tokens=256, num_beams=4)
+        out.extend(polish_text(t) for t in tokenizer.batch_decode(gen, skip_special_tokens=True))
+    return out
 
 
 def resolve_input_files() -> list[Path]:
@@ -508,8 +472,9 @@ def main() -> None:
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     pass_chain = resolve_pass_chain(PASSES)
+    mt_langs = resolve_mt_langs(TRANSLATE_HOPS)
     cache = load_cache()
-    print(f"Chain: {' -> '.join(pass_chain)} | strength={STRENGTH} | mt={TRANSLATE_HOPS} | bypass={BYPASS_CACHE}")
+    print(f"Chain: {' -> '.join(pass_chain)} | offline MT: {mt_langs or 'none'} | strength={STRENGTH} | bypass={BYPASS_CACHE}")
     print(f"Loaded sentence cache: {len(cache)} entries")
 
     texts: dict[Path, str] = {p: p.read_text(encoding="utf-8") for p in files}
@@ -542,10 +507,11 @@ def main() -> None:
         print(f"Model ready in {time.time() - t0:.1f}s")
         return tokenizer, model
 
+    # Stage 1..N: BART -> Humarin (1x or 2x)
     for pass_idx, model_id in enumerate(pass_chain, 1):
         print(f"\n=== Pass {pass_idx}/{len(pass_chain)}: {model_id} ===")
         for path in files:
-            paragraphs = parse_paragraphs(working[path], 40)
+            paragraphs = parse_paragraphs(working[path], strip_titles=STRIP_HEADINGS if pass_idx == 1 else False, max_words=40)
             total_sents = sum(len(p) for p in paragraphs)
             stats[path]["total"] += total_sents
             print(f"Processing {path.relative_to(ROOT)}: {len(paragraphs)} paragraphs, {total_sents} sentences")
@@ -556,7 +522,7 @@ def main() -> None:
                 rewritten_sents: list[str] = []
                 for s in sents:
                     done += 1
-                    s_key = sha_key(model_id, STRENGTH, "v9", s)
+                    s_key = sha_key(model_id, STRENGTH, "v10", s)
                     if not BYPASS_CACHE and s_key in cache:
                         stats[path]["hits"] += 1
                         print(f"  [P{pass_idx} {done}/{total_sents}] HIT ({s_key})")
@@ -573,34 +539,69 @@ def main() -> None:
             working[path] = "\n\n".join(polish_text(p) for p in out_paragraphs if p.strip()).strip()
             save_cache(cache)
 
+    # Stage N+1: Offline OPUS-MT Round-trip Translation (zero API limits!)
+    mt_applied = False
+    for lang in mt_langs:
+        fwd_id, rev_id = OPUS_PAIRS[lang]
+        print(f"\n=== Offline OPUS-MT Round-trip: EN -> {lang.upper()} -> EN ===")
+        for mt_model_id in (fwd_id, rev_id):
+            for path in files:
+                paragraphs = [p.strip() for p in working[path].split("\n\n") if p.strip()]
+                para_sents = [split_sentences(p, 40) for p in paragraphs]
+                flat_sents = [s for ps in para_sents for s in ps]
+                stats[path]["total"] += len(flat_sents)
+
+                missing_indices: list[int] = []
+                missing_texts: list[str] = []
+                resolved: list[str] = [""] * len(flat_sents)
+                for idx, s in enumerate(flat_sents):
+                    m_key = sha_key("opus", mt_model_id, s)
+                    if not BYPASS_CACHE and m_key in cache:
+                        stats[path]["hits"] += 1
+                        resolved[idx] = cache[m_key]
+                    else:
+                        stats[path]["fresh"] += 1
+                        missing_indices.append(idx)
+                        missing_texts.append(s)
+
+                if missing_texts:
+                    tok, mdl = ensure_model(mt_model_id)
+                    print(f"  {mt_model_id}: translating {len(missing_texts)}/{len(flat_sents)} sentences...")
+                    translated = opus_translate_batch(missing_texts, tok, mdl)
+                    for idx, orig_s, tr_s in zip(missing_indices, missing_texts, translated):
+                        m_key = sha_key("opus", mt_model_id, orig_s)
+                        cache[m_key] = tr_s
+                        resolved[idx] = tr_s
+                else:
+                    print(f"  {mt_model_id}: {len(flat_sents)}/{len(flat_sents)} cache hits!")
+
+                cursor = 0
+                out_paras: list[str] = []
+                for ps in para_sents:
+                    seg = resolved[cursor : cursor + len(ps)]
+                    cursor += len(ps)
+                    out_paras.append(polish_text(" ".join(seg)))
+                working[path] = "\n\n".join(p for p in out_paras if p).strip()
+                save_cache(cache)
+        mt_applied = True
+
     summary_lines: list[str] = [
-        "## Hybrid Humanizer Results (BART → Humarin)",
+        "## Humanizer Results (v10.0 — BART + Humarin + Offline OPUS-MT)",
         f"- **Chain:** `{' → '.join(pass_chain)}`",
-        f"- **Passes:** `{PASSES}x` | **Strength:** `{STRENGTH}` | **MT:** `{TRANSLATE_HOPS}`",
+        f"- **Offline MT:** `{', '.join(l.upper() for l in mt_langs) or 'none'}` | **Strength:** `{STRENGTH}`",
         "",
     ]
 
     for path in files:
         raw = texts[path]
         result = working[path]
-        mt_ok = True
-        if TRANSLATE_HOPS and TRANSLATE_HOPS != "none":
-            try:
-                print(f"Running MyMemory round-trip translation ({TRANSLATE_HOPS})...")
-                result = round_trip_translate(result, TRANSLATE_HOPS)
-                result = "\n\n".join(polish_text(p) for p in result.split("\n\n") if p.strip()).strip()
-            except Exception as exc:
-                mt_ok = False
-                print(f"WARNING: Back-translation skipped ({exc})", file=sys.stderr)
-                summary_lines.append(f"> Note: Back-translation skipped for `{path.name}` ({exc}).")
-
         out_paras = [p.strip() for p in result.split("\n\n") if p.strip()]
         chunks = build_chunks(out_paras, CHUNK_TARGET_WORDS)
 
         orig_nums = set(NUMBER_RE.findall(raw))
         missing_nums = sorted(n for n in orig_nums if n not in result)
         invented_names = find_invented_names(raw, result)
-        doc_key = sha_key("hybrid:bart+humarin", str(PASSES), STRENGTH, TRANSLATE_HOPS, str(STRIP_HEADINGS), raw.strip())
+        doc_key = sha_key("v10", str(PASSES), STRENGTH, TRANSLATE_HOPS, str(STRIP_HEADINGS), raw.strip())
 
         out_path = OUTPUT_DIR / f"{path.stem}.humanized.txt"
         out_path.write_text(result + "\n", encoding="utf-8")
@@ -609,13 +610,13 @@ def main() -> None:
         st = stats[path]
         meta = {
             "cacheKey": doc_key,
-            "model": "hybrid:bart+humarin",
+            "model": "hybrid:bart+humarin+opus",
             "chain": pass_chain,
             "passes": PASSES,
             "strength": STRENGTH,
             "translateHops": TRANSLATE_HOPS,
             "stripHeadings": STRIP_HEADINGS,
-            "mtApplied": mt_ok and TRANSLATE_HOPS != "none",
+            "mtApplied": mt_applied,
             "totalSentences": st["total"],
             "cacheHits": st["hits"],
             "freshRuns": st["fresh"],

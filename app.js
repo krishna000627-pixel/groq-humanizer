@@ -1,8 +1,18 @@
 (() => {
   'use strict';
 
+  function detectDefaultRepo() {
+    const host = window.location?.hostname || '';
+    if (host.endsWith('.github.io')) {
+      const owner = host.slice(0, -'.github.io'.length);
+      const repo = (window.location?.pathname || '').split('/').filter(Boolean)[0];
+      if (owner && repo) return `${owner}/${repo}`;
+    }
+    return 'krishna000627-pixel/groq-humanizer';
+  }
+
   const GITHUB_API = 'https://api.github.com';
-  const DEFAULT_REPO = 'krishna000627-pixel/groq-humanizer';
+  const DEFAULT_REPO = detectDefaultRepo();
   const DEFAULT_BRANCH = 'main';
   const WORKFLOW_FILE = 'humanize.yml';
   const INPUT_PATH = 'input/web-job.txt';
@@ -103,9 +113,9 @@
     ghRepo: DEFAULT_REPO,
     ghBranch: DEFAULT_BRANCH,
     keyStorage: 'cookie',
-    model: 'hybrid:bart+humarin',
+    model: 'hybrid:bart+humarin+opus',
     passes: '2',
-    translatePath: 'none',
+    translatePath: 'de',
     strength: 2,
     stripHeadings: true,
     useCache: true,
@@ -489,10 +499,10 @@
       const activeStep = (jData.jobs?.[0]?.steps || []).find((s) => s.status === 'in_progress');
       if (activeStep) {
         const name = activeStep.name.toLowerCase();
-        if (name.includes('run full-phase')) {
-          setStep(4, 'active', 'Running T5-base + sentence cache…', 74);
+        if (name.includes('run bart')) {
+          setStep(4, 'active', 'Running BART + Humarin + OPUS-MT…', 74);
         } else if (name.includes('commit')) {
-          setStep(4, 'done', 'T5-base finished', 86);
+          setStep(4, 'done', 'Pipeline finished', 86);
           setStep(5, 'active', 'Committing output & metadata…', 92);
         } else {
           setStep(4, 'active', `${activeStep.name}…`, 58);
@@ -503,7 +513,7 @@
   }
 
   async function finalizeCompletedRun(activeRun, signal) {
-    setStep(4, 'done', 'T5-base completed', 88);
+    setStep(4, 'done', 'Pipeline completed', 88);
     setStep(5, 'active', 'Fetching output & cache report…', 94);
 
     const [outFile, metaFile] = await Promise.all([
@@ -1082,10 +1092,11 @@
     state.keyStorage = tok.mode;
     state.ghRepo = lsGet(STORAGE.ghRepo, DEFAULT_REPO).trim() || DEFAULT_REPO;
     state.ghBranch = lsGet(STORAGE.ghBranch, DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
-    state.model = 'hybrid:bart+humarin';
+    state.model = 'hybrid:bart+humarin+opus';
     state.passes = lsGet(STORAGE.passes, '2');
     if (!['1', '2'].includes(state.passes)) state.passes = '2';
-    state.translatePath = lsGet(STORAGE.translate, 'none');
+    state.translatePath = lsGet(STORAGE.translate, 'de');
+    if (!['none', 'de', 'fr', 'es', 'de,fr'].includes(state.translatePath)) state.translatePath = 'de';
     state.strength = Number(lsGet(STORAGE.strength)) || 2;
     if (![1, 2, 3].includes(state.strength)) state.strength = 2;
     state.stripHeadings = lsGet(STORAGE.stripHeadings, 'true') !== 'false';

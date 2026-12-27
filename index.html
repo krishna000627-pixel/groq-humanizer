@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9.0" />
+  <link rel="stylesheet" href="styles.css?v=10.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,8 +17,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v9.0</span></h1>
-          <p class="brand-sub">BART → Humarin T5-base · fact-guarded · auto chunks</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v10.0</span></h1>
+          <p class="brand-sub">BART → Humarin → Offline OPUS-MT · zero quotas</p>
         </div>
       </div>
 
@@ -56,14 +56,13 @@
         </div>
 
         <div class="control-group">
-          <label for="translateSelect" class="control-label">Round-trip MT</label>
+          <label for="translateSelect" class="control-label">Offline OPUS-MT round-trip</label>
           <select id="translateSelect" class="select-input">
-            <option value="none">Off (Hybrid only)</option>
-            <option value="de">EN → DE → EN</option>
-            <option value="fr">EN → FR → EN</option>
-            <option value="es">EN → ES → EN</option>
-            <option value="ja">EN → JA → EN</option>
-            <option value="de,fr">EN → DE → FR → EN</option>
+            <option value="none">Off (BART + Humarin only)</option>
+            <option value="de" selected>EN → DE → EN (best default)</option>
+            <option value="fr">EN → FR → EN (smooth phrasing)</option>
+            <option value="es">EN → ES → EN (natural flow)</option>
+            <option value="de,fr">EN → DE → FR → EN (double hop)</option>
           </select>
         </div>
 
@@ -278,6 +277,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=9.0"></script>
+  <script src="app.js?v=10.0"></script>
 </body>
 </html>

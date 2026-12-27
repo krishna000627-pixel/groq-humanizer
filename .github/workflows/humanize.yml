@@ -1,4 +1,4 @@
-name: Humanize (BART + Humarin)
+name: Humanize (BART + Humarin + OPUS-MT)
 
 on:
   push:
@@ -19,16 +19,15 @@ on:
           - "1"
           - "2"
       translate_hops:
-        description: "Optional MyMemory round-trip translation after rewriting"
+        description: "Offline OPUS-MT round-trip translation (unlimited, no API quota)"
         required: false
         type: choice
-        default: "none"
+        default: "de"
         options:
           - "none"
           - "de"
           - "fr"
           - "es"
-          - "ja"
           - "de,fr"
       strength:
         description: "Paraphrase mode (light, balanced, deep)"
@@ -60,7 +59,7 @@ concurrency:
 jobs:
   humanize:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -71,12 +70,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache Hugging Face models (BART + Humarin)
+      - name: Cache Hugging Face models (BART + Humarin + OPUS-MT)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-hybrid-bart-humarin-v1
+          key: hf-models-v10-${{ inputs.translate_hops || 'de' }}
           restore-keys: |
+            hf-models-v10-
+            hf-models-hybrid-bart-humarin-
             hf-models-
 
       - name: Restore & save exact sentence cache
@@ -92,11 +93,11 @@ jobs:
           pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
           pip install --no-cache-dir -r scripts/requirements.txt
 
-      - name: Run BART + Humarin humanizer
+      - name: Run BART + Humarin + OPUS-MT humanizer
         env:
           INPUT_FILE: ${{ inputs.input_file || '' }}
           PASSES: ${{ inputs.passes || '2' }}
-          TRANSLATE_HOPS: ${{ inputs.translate_hops || 'none' }}
+          TRANSLATE_HOPS: ${{ inputs.translate_hops || 'de' }}
           STRENGTH: ${{ inputs.strength || 'balanced' }}
           STRIP_HEADINGS: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.strip_headings) || 'true' }}
           BYPASS_CACHE: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.bypass_cache) || 'false' }}
