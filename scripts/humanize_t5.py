@@ -374,6 +374,7 @@ def paraphrase_sentence(
     elif STRENGTH == "deep":
         gen_kwargs = dict(
             do_sample=True,
+            num_beams=1,
             top_p=0.9,
             top_k=40,
             temperature=0.82,
