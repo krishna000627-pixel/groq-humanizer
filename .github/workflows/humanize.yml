@@ -87,7 +87,7 @@ jobs:
           MODEL_NAME: ${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}
           TRANSLATE_HOPS: ${{ inputs.translate_hops || 'none' }}
           STRENGTH: ${{ inputs.strength || 'balanced' }}
-          STRIP_HEADINGS: ${{ inputs.strip_headings != false && 'true' || 'false' }}
+          STRIP_HEADINGS: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.strip_headings) || 'true' }}
         run: |
           python scripts/humanize_t5.py
 

@@ -178,15 +178,15 @@ def paraphrase_sentence(
             no_repeat_ngram_size=2,
             repetition_penalty=1.45,
         )
-    else:  # balanced (default)
+    else:  # balanced (default) — diverse sampling without deprecated group beam search
         gen_kwargs = dict(
-            do_sample=False,
-            num_beams=5,
-            num_beam_groups=5,
-            diversity_penalty=2.5,
+            do_sample=True,
+            top_p=0.9,
+            top_k=40,
+            temperature=0.85,
             num_return_sequences=5,
             no_repeat_ngram_size=2,
-            repetition_penalty=1.6,
+            repetition_penalty=1.4,
         )
 
     max_new = min(320, max(64, int(len(sentence.split()) * 2.4)))
