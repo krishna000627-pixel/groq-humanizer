@@ -1,15 +1,23 @@
 {
-  "cacheKey": "7cde91f307e56449",
-  "model": "humarin/chatgpt_paraphraser_on_T5_base",
+  "cacheKey": "a3241037eb8878e3",
+  "model": "hybrid:pegasus+t5-large",
+  "chain": [
+    "tuner007/pegasus_paraphrase",
+    "ramsrigouthamg/t5-large-paraphraser-diverse-high-quality"
+  ],
+  "passes": 2,
   "strength": "deep",
   "translateHops": "none",
   "stripHeadings": true,
   "mtApplied": false,
-  "totalSentences": 71,
+  "totalSentences": 166,
   "cacheHits": 0,
-  "freshRuns": 71,
-  "cacheStoreSize": 237,
-  "missingNumbers": [],
-  "elapsedSeconds": 159.1,
-  "updatedAt": "2026-12-27T10:24:20Z"
+  "freshRuns": 166,
+  "cacheStoreSize": 403,
+  "missingNumbers": [
+    "1936",
+    "1939"
+  ],
+  "elapsedSeconds": 524.5,
+  "updatedAt": "2026-12-27T10:45:22Z"
 }
