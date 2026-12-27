@@ -1,0 +1,104 @@
+name: Humanize with T5-base
+
+on:
+  push:
+    paths:
+      - "input/**"
+  workflow_dispatch:
+    inputs:
+      input_file:
+        description: "Path in repo to humanize (e.g. input/draft.txt). Leave empty to process all files in input/."
+        required: false
+        default: ""
+      model:
+        description: "Paraphraser model"
+        required: false
+        type: choice
+        default: "humarin/chatgpt_paraphraser_on_T5_base"
+        options:
+          - "humarin/chatgpt_paraphraser_on_T5_base"
+          - "Vamsi/T5_Paraphrase_Paws"
+      translate_hops:
+        description: "Optional MyMemory round-trip translation after T5 (e.g. none, de, fr, ja, de,fr)"
+        required: false
+        type: choice
+        default: "none"
+        options:
+          - "none"
+          - "de"
+          - "fr"
+          - "es"
+          - "ja"
+          - "de,fr"
+      strength:
+        description: "Paraphrase diversity (light, balanced, deep)"
+        required: false
+        type: choice
+        default: "balanced"
+        options:
+          - "light"
+          - "balanced"
+          - "deep"
+      strip_headings:
+        description: "Remove markdown headings (like ## The Path Forward)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: humanize-t5-batch
+  cancel-in-progress: false
+
+jobs:
+  humanize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "scripts/requirements.txt"
+
+      - name: Cache Hugging Face T5 models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-t5-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v1
+          restore-keys: |
+            hf-t5-
+
+      - name: Install Python dependencies (CPU PyTorch)
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --no-cache-dir -r scripts/requirements.txt
+
+      - name: Run T5-base line-by-line humanizer
+        env:
+          INPUT_FILE: ${{ inputs.input_file || '' }}
+          MODEL_NAME: ${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}
+          TRANSLATE_HOPS: ${{ inputs.translate_hops || 'none' }}
+          STRENGTH: ${{ inputs.strength || 'balanced' }}
+          STRIP_HEADINGS: ${{ inputs.strip_headings != false && 'true' || 'false' }}
+        run: |
+          python scripts/humanize_t5.py
+
+      - name: Commit humanized output
+        run: |
+          if [ -n "$(git status --porcelain output/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add output/
+            git commit -m "chore: update T5-base humanized output [skip ci]"
+            git push
+          else
+            echo "No changes in output/ to commit."
+          fi
