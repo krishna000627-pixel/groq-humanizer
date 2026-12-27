@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2.2" />
+  <link rel="stylesheet" href="styles.css?v=3.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,8 +18,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v2.2</span></h1>
-          <p class="brand-sub">Natural rewrites powered by Groq</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v3.0</span></h1>
+          <p class="brand-sub">Sentence-by-sentence humanizer powered by Groq</p>
         </div>
       </div>
 
@@ -56,12 +56,12 @@
       <div class="control-group">
         <span class="control-label">Tone</span>
         <div class="segmented" role="radiogroup" aria-label="Tone preset" id="toneGroup">
-          <button type="button" class="seg-btn active" data-tone="natural" role="radio" aria-checked="true">Natural</button>
+          <button type="button" class="seg-btn active" data-tone="plain" role="radio" aria-checked="true">Plain</button>
+          <button type="button" class="seg-btn" data-tone="natural" role="radio" aria-checked="false">Natural</button>
           <button type="button" class="seg-btn" data-tone="casual" role="radio" aria-checked="false">Casual</button>
           <button type="button" class="seg-btn" data-tone="professional" role="radio" aria-checked="false">Professional</button>
           <button type="button" class="seg-btn" data-tone="academic" role="radio" aria-checked="false">Academic</button>
           <button type="button" class="seg-btn" data-tone="concise" role="radio" aria-checked="false">Concise</button>
-          <button type="button" class="seg-btn" data-tone="storytelling" role="radio" aria-checked="false">Storytelling</button>
         </div>
       </div>
 
@@ -86,9 +86,9 @@
         <div class="control-group toggles-group">
           <span class="control-label">Options</span>
           <div class="chip-row">
-            <label class="chip" title="Step 1 extracts plain fact notes; Step 2 writes a fresh draft without seeing the original AI phrasing">
+            <label class="chip" title="6-step pipeline: reads, rewrites sentence by sentence, merges/reshapes clauses, verifies meaning, checks tells, and polishes">
               <input type="checkbox" id="twoPass" checked />
-              <span>Two-pass rewrite</span>
+              <span>Sentence pipeline</span>
             </label>
             <label class="chip">
               <input type="checkbox" id="keepFacts" checked />
@@ -213,9 +213,38 @@
 
         <div id="outputWrap" class="output-wrap">
           <div id="outputPlaceholder" class="output-placeholder">
-            Your rewritten text will stream here in real time.
+            Your rewritten text will appear here. Click <strong>Humanize Text</strong> to run the 6-step pipeline.
           </div>
-          <div id="outputText" class="output-content hidden" aria-live="polite"></div>
+
+          <div id="pipelineCard" class="pipeline-card hidden" aria-live="polite">
+            <div class="pipeline-head">
+              <div class="pipeline-status-wrap">
+                <span class="pipeline-icon" id="pipelineIcon" aria-hidden="true"></span>
+                <div>
+                  <div class="pipeline-title" id="pipelineTitle">Processing…</div>
+                  <div class="pipeline-sub" id="pipelineSub">Preparing pipeline</div>
+                </div>
+              </div>
+              <div class="pipeline-head-right">
+                <span class="pipeline-timer" id="pipelineTimer">0:00</span>
+                <button type="button" id="pipelineToggleBtn" class="btn btn-ghost btn-sm hidden">Steps</button>
+              </div>
+            </div>
+            <div class="pipeline-track" aria-hidden="true">
+              <div class="pipeline-fill" id="pipelineFill"></div>
+            </div>
+            <div class="pipeline-steps" id="pipelineSteps">
+              <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span>Reading your text</span></div>
+              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span>Checking it reads human</span></div>
+              <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span>Rewriting sentence by sentence</span></div>
+              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span>Polishing the final version</span></div>
+              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span>Merging and reshaping sentences</span></div>
+              <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span>Ready</span></div>
+              <div class="p-step p-step-wide" data-step="meaning"><span class="p-dot" aria-hidden="true"></span><span id="meaningStepText">Keeping your meaning</span></div>
+            </div>
+          </div>
+
+          <div id="outputText" class="output-content hidden" contenteditable="true" spellcheck="true" aria-label="Humanized text (editable)"></div>
           <div id="diffView" class="output-content diff-content hidden"></div>
         </div>
 
@@ -350,6 +379,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.2"></script>
+  <script src="app.js?v=3.0"></script>
 </body>
 </html>

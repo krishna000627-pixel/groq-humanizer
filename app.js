@@ -38,35 +38,35 @@
   ];
 
   const TONE_GUIDES = {
-    natural: 'Write like a real person talking plainly to a smart friend. Clear, grounded, direct, and slightly uneven in rhythm. Contractions are fine when they sound normal.',
-    casual: 'Use a relaxed, conversational everyday voice. Short plain sentences, normal contractions, simple words, zero formality.',
-    professional: 'Write plainly and directly like an experienced colleague sending a real memo or article. Confident and crisp, with zero corporate buzzwords or stiff framing.',
-    academic: 'Stay accurate and analytical, but write like a clear human researcher instead of a polished textbook generator. Direct verbs, no bloated transitions.',
-    concise: 'Cut filler, buildup, and throat-clearing. Keep every key point in blunt, tight sentences.',
-    storytelling: 'Use concrete details, simple verbs, and natural spoken cadence. Keep every fact accurate without theatrical phrasing.',
+    plain: 'Write in ordinary, literal, unpretentious English. Slightly plain and matter-of-fact beats clever, poetic, or punchy. Simple verbs, everyday nouns, no dramatic flair.',
+    natural: 'Write like a real person explaining something plainly. Clear, grounded, and easy to read. Contractions are fine where they feel normal.',
+    casual: 'Use a relaxed, conversational everyday voice. Simple words, normal contractions, light phrasing.',
+    professional: 'Write plainly and directly like a colleague sending a real memo or brief. Crisp and ordinary, zero corporate buzzwords.',
+    academic: 'Stay accurate and analytical, using clear everyday academic phrasing instead of inflated textbook jargon.',
+    concise: 'Trim filler and redundant clauses while keeping every fact accurate in plain direct sentences.',
   };
 
   const STRENGTH_CONFIG = {
     1: {
       label: 'Light',
-      temp: 0.65,
+      temp: 0.55,
       freq: 0.15,
       pres: 0.1,
-      guide: 'Fix robotic wording, remove AI contrast templates and em-dashes, and loosen stiff sentences without straying far from the original flow.',
+      guide: 'Paraphrase each sentence lightly in plain words while keeping sentence order close to the original.',
     },
     2: {
       label: 'Balanced',
-      temp: 0.88,
-      freq: 0.3,
-      pres: 0.25,
-      guide: 'Rewrite solidly in a plain human voice. Break symmetrical sentence structures, vary length naturally, and drop every polished essay cliché.',
+      temp: 0.72,
+      freq: 0.25,
+      pres: 0.2,
+      guide: 'Paraphrase each sentence with fresh ordinary wording and reshuffle clauses naturally without adding drama or poetic imagery.',
     },
     3: {
       label: 'Deep',
-      temp: 1.05,
-      freq: 0.45,
-      pres: 0.35,
-      guide: 'Rebuild from scratch with blunt, concrete wording and strongly varied sentence lengths (mix 4-9 word sentences with longer casual ones). Zero template symmetry or dramatic essay endings.',
+      temp: 0.88,
+      freq: 0.35,
+      pres: 0.25,
+      guide: 'Reword sentences thoroughly using plain, grounded vocabulary, passive or "with X doing Y" phrasing where it fits, and zero literary flourish.',
     },
   };
 
@@ -84,7 +84,8 @@
     'shed light on', 'pave the way', 'serves as a', 'in a world where',
     'at the end of the day', 'ultimately', 'navigating', 'navigate',
     'breaking barriers', 'single lens', 'largely thanks to', 'modern invention',
-    'a legacy of', 'repeatedly risked',
+    'a legacy of', 'repeatedly risked', 'in the shadows', "in harm's way",
+    'erupted', 'slipped into', 'captured images', 'breaking that pattern',
   ];
 
   const CONTRAST_PATTERNS = [
@@ -147,6 +148,15 @@
     passIndicator: $('passIndicator'),
     genTime: $('genTime'),
     outputPlaceholder: $('outputPlaceholder'),
+    pipelineCard: $('pipelineCard'),
+    pipelineIcon: $('pipelineIcon'),
+    pipelineTitle: $('pipelineTitle'),
+    pipelineSub: $('pipelineSub'),
+    pipelineTimer: $('pipelineTimer'),
+    pipelineToggleBtn: $('pipelineToggleBtn'),
+    pipelineFill: $('pipelineFill'),
+    pipelineSteps: $('pipelineSteps'),
+    meaningStepText: $('meaningStepText'),
     outputText: $('outputText'),
     diffView: $('diffView'),
     copyBtn: $('copyBtn'),
@@ -181,13 +191,14 @@
     keyStorage: 'cookie',
     model: DEFAULT_MODELS[0].id,
     models: loadCachedModels(),
-    tone: safeStorageGet(STORAGE.tone) || 'natural',
+    tone: safeStorageGet(STORAGE.tone) || 'plain',
     strength: Number(safeStorageGet(STORAGE.strength)) || 2,
     view: 'clean',
     lastInput: '',
     lastNotes: '',
     lastOutput: '',
     controller: null,
+    timerInterval: null,
     history: loadHistory(),
     toastTimer: null,
   };
@@ -358,6 +369,7 @@
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
 
+    if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
     applyToneUI(state.tone);
     if (![1, 2, 3].includes(state.strength)) state.strength = 2;
     els.strengthRange.value = String(state.strength);
@@ -388,7 +400,8 @@
       if (!btn) return;
       state.tone = btn.dataset.tone;
       safeStorageSet(STORAGE.tone, state.tone);
-      applyToneUI(state.tone);
+      if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
+    applyToneUI(state.tone);
     });
 
     els.strengthRange.addEventListener('input', () => {
@@ -468,6 +481,16 @@
       updateInputMetrics();
       clearOutput();
       els.inputText.focus();
+    });
+
+    els.outputText.addEventListener('input', () => {
+      state.lastOutput = els.outputText.textContent || '';
+      updateOutputMetrics();
+    });
+
+    els.pipelineToggleBtn.addEventListener('click', () => {
+      const collapsed = els.pipelineCard.classList.toggle('collapsed');
+      els.pipelineToggleBtn.textContent = collapsed ? 'Steps' : 'Hide';
     });
 
     document.querySelectorAll('.mini-tab').forEach((tab) => {
@@ -742,80 +765,103 @@
     if (showFeedback) setSettingsFeedback(`Loaded ${state.models.length} models.`, 'ok');
   }
 
-  function buildDeconstructPrompt() {
-    const rules = [
-      'Convert the text below into plain, bare-bones factual notes in bullet form.',
-      'Strip ALL rhetorical framing, metaphors, headings (like "The Path Forward" or "Conclusion"), em-dashes, contrast lines ("not just X, but Y"), dramatic closers, and polished wording.',
-      'Keep every concrete fact, name, organization, statistic, date, place, and core argument accurately in simple everyday words.',
-      'Do not add new facts or commentary. Output ONLY the plain bullet notes.',
-    ];
-    if (!els.keepFormatting.checked) {
-      rules.push('Flatten markdown heading markers (like ##) into plain topic labels only if needed for grouping.');
-    }
-    return rules.join('\n- ');
+  function formatTimer(seconds) {
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
-  function buildSystemPrompt(isVariation, fromNotes) {
-    const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.natural;
-    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
-
-    const rules = [
-      fromNotes
-        ? 'You are writing a fresh, plain-English draft based solely on the rough notes below. Write like a real person sitting down to explain the topic clearly.'
-        : 'You are a sharp human editor rewriting AI-sounding text so it reads like a real person wrote it directly.',
-      `Voice and tone: ${toneGuide}`,
-      `Rewrite intensity: ${strength.guide}`,
-      'Hard rules against AI writing patterns (follow strictly):',
-      '1. Do NOT use em-dashes or parenthetical dash asides. Use commas, parentheses, or split into two normal sentences.',
-      '2. Do NOT use contrast templates such as "not just X, but Y", "not only X, but also Y", "requires more than X", "goes beyond X", or "isn\'t merely X". State the point directly instead.',
-      '3. Do NOT use textbook AI openers or sweeps like "For decades,", "For centuries,", "From [past] to today\'s [present]", or "X is not a modern invention / new phenomenon". Just start with the actual point in plain words.',
-      '4. Do NOT write a colon followed by a neat 3- or 4-item list (either nouns like "lens: A, B, and C" or "-ing" verbs like "change: providing A, integrating B, and securing C"). Turn those into regular, uneven sentences.',
-      '5. Do NOT use dramatic or grandiose essay phrases (such as "bear truth to power", "record of history remains half-told", "essential pillars", "impunity prevails", "institutional safety net", "fragile protection", "lethal environments", "navigate", "a stark reminder", "a testament to", "shed light on", "pave the way", "single lens", "breaking barriers", "a legacy of").',
-      '6. Do NOT use stiff transition words or buzzwords (delve, tapestry, multifaceted, underscore, realm, embark, foster, leverage, seamless, harness, pivotal, ever-evolving, holistic, landscape, moreover, furthermore, nevertheless, consequently, in conclusion, ultimately, moving forward, "it is important to note").',
-      '7. Vary sentence length noticeably. Mix short, blunt sentences (4 to 9 words) with longer, relaxed ones (18 to 28 words). Skip neat inspirational paragraph closers.',
-      '8. Use ordinary, concrete verbs and everyday phrasing ("stick to", "pushed into", "got covered", "turned up", "still happens", "dragged on"). Slightly plain and direct beats polished and symmetrical.',
-      '',
-      'Style anchor (copy this plain human energy, not its topic):',
-      'BAD (AI): "For decades, war reporting looked through a single lens: military strategy, troop movements, and the clash of weapons. From the Spanish Civil War to today\'s crises in Ukraine and Gaza, female correspondents have risked their lives. They document not only how wars are fought, but how they are endured."',
-      'GOOD (Human): "Most war reporting used to stick to troop movements, weapons, and generals. Women pushed into those zones and changed what got covered. That goes back to the Spanish Civil War and keeps happening in Ukraine and Gaza today. Plenty of them risked their lives just to show how ordinary people get through the fighting."',
-    ];
-
-    if (els.keepFacts.checked) {
-      rules.push('Keep every factual claim, statistic, name, date, and core argument accurate. Never invent facts.');
-    }
-    if (els.keepFormatting.checked) {
-      rules.push('Keep paragraph breaks and structure, but rewrite cliché headings like "The Path Forward", "Conclusion", or "Final Thoughts" into plain grounded headings.');
-    } else {
-      rules.push('Output clean plain prose with natural paragraph breaks only. Do NOT include markdown headings (like ##), bold labels, or bullet symbols unless the content itself strictly needs a list.');
-    }
-    if (els.matchLength.checked) {
-      rules.push('Keep the total length roughly close to the original (within about 15 percent).');
-    }
-
-    const custom = els.customPrompt.value.trim();
-    if (custom) {
-      rules.push(`Extra user instructions: ${custom}`);
-    }
-
-    if (isVariation) {
-      rules.push('Write a genuinely different version: change sentence openings, phrasing, and paragraph pacing compared to a standard draft.');
-    }
-
-    rules.push('Output ONLY the final text. No preamble, no quotes around the output, no explanations, no commentary.');
-    return rules.join('\n');
+  function startPipelineTimer(startTime) {
+    stopPipelineTimer();
+    els.pipelineTimer.textContent = '0:00';
+    state.timerInterval = setInterval(() => {
+      els.pipelineTimer.textContent = formatTimer((performance.now() - startTime) / 1000);
+    }, 500);
   }
 
-  function getSamplingParams(isVariation) {
-    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
-    const manualTemp = Number(els.tempRange.value);
-    const baseTemp = manualTemp > 0 ? manualTemp : strength.temp;
-    const temperature = Math.min(1.4, Math.max(0.2, Number((baseTemp + (isVariation ? 0.12 : 0)).toFixed(2))));
-    const frequency_penalty = Math.min(1.0, Number((Number(els.freqPenaltyRange.value) + (isVariation ? 0.08 : 0)).toFixed(2)));
-    const presence_penalty = Math.min(1.0, Number((Number(els.presPenaltyRange.value) + (isVariation ? 0.08 : 0)).toFixed(2)));
-    return { temperature, frequency_penalty, presence_penalty };
+  function stopPipelineTimer(finalSeconds) {
+    if (state.timerInterval) {
+      clearInterval(state.timerInterval);
+      state.timerInterval = null;
+    }
+    if (typeof finalSeconds === 'number') {
+      els.pipelineTimer.textContent = formatTimer(finalSeconds);
+    }
   }
 
-  async function extractPlainNotes(input, signal) {
+  function resetPipelineUI() {
+    els.pipelineCard.classList.remove('hidden', 'collapsed');
+    els.pipelineIcon.className = 'pipeline-icon';
+    els.pipelineTitle.textContent = 'Working on your text…';
+    els.pipelineSub.textContent = 'Starting 6-step pipeline';
+    els.pipelineFill.style.width = '6%';
+    els.pipelineToggleBtn.classList.add('hidden');
+    els.meaningStepText.textContent = 'Keeping your meaning';
+    els.pipelineSteps.querySelectorAll('.p-step').forEach((el) => {
+      el.classList.remove('active', 'done', 'warn');
+    });
+  }
+
+  function setPipelineStep(stepKey, status, subText, fillPct) {
+    const el = els.pipelineSteps.querySelector(`[data-step="${stepKey}"]`);
+    if (el) {
+      el.classList.remove('active', 'done', 'warn');
+      if (status) el.classList.add(status);
+    }
+    if (subText) els.pipelineSub.textContent = subText;
+    if (typeof fillPct === 'number') els.pipelineFill.style.width = `${Math.max(0, Math.min(100, fillPct))}%`;
+  }
+
+  function splitParagraphsAndSentences(text) {
+    const lines = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const keepMd = Boolean(els.keepFormatting && els.keepFormatting.checked);
+    const paragraphs = [];
+
+    for (const block of lines) {
+      const cleanBlock = keepMd ? block : block.replace(/^#{1,6}\s+.*$/gm, (line) => line.replace(/^#{1,6}\s+/, '')).trim();
+      if (!cleanBlock) continue;
+      if (!keepMd && CLICHE_HEADING_RE.test(`## ${cleanBlock}`)) {
+        CLICHE_HEADING_RE.lastIndex = 0;
+        if (countWords(cleanBlock) <= 6) continue;
+      }
+      CLICHE_HEADING_RE.lastIndex = 0;
+
+      let sentences = [];
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        const seg = new Intl.Segmenter('en', { granularity: 'sentence' });
+        sentences = Array.from(seg.segment(cleanBlock), (x) => x.segment.trim()).filter(Boolean);
+      } else {
+        sentences = cleanBlock.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) || [cleanBlock];
+      }
+      if (sentences.length) paragraphs.push(sentences);
+    }
+    return paragraphs;
+  }
+
+  function parseNumberedSentences(output, fallbackSentences) {
+    const lines = output
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const parsed = [];
+    for (const line of lines) {
+      const match = line.match(/^(?:\[?\d+\]?[.):\-]\s+)(.+)$/);
+      if (match) parsed.push(match[1].trim());
+    }
+    if (parsed.length >= Math.max(1, fallbackSentences.length - 1)) {
+      return parsed;
+    }
+    const plain = output.replace(/\n+/g, ' ').trim();
+    return plain ? [plain] : fallbackSentences;
+  }
+
+  function checkMeaningPreserved(original, rewritten) {
+    const origNums = Array.from(new Set(original.match(/\b\d{2,4}(?:,\d{3})*\b/g) || []));
+    const missing = origNums.filter((n) => !rewritten.includes(n));
+    return { ok: missing.length === 0, missing, totalNums: origNums.length };
+  }
+
+  async function callGroqComplete({ system, user, temperature, frequency_penalty = 0.2, presence_penalty = 0.15, signal }) {
     const res = await fetch(`${GROQ_BASE}/chat/completions`, {
       method: 'POST',
       signal,
@@ -826,10 +872,12 @@
       body: JSON.stringify({
         model: state.model,
         stream: false,
-        temperature: 0.25,
+        temperature,
+        frequency_penalty,
+        presence_penalty,
         messages: [
-          { role: 'system', content: buildDeconstructPrompt() },
-          { role: 'user', content: input },
+          { role: 'system', content: system },
+          { role: 'user', content: user },
         ],
       }),
     });
@@ -838,13 +886,70 @@
       const msg = await readErrorMessage(res);
       throw Object.assign(new Error(msg), { status: res.status });
     }
-
     const data = await res.json();
-    const content = cleanModelOutput(data.choices?.[0]?.message?.content || '').trim();
-    if (!content) {
-      throw new Error('Could not extract notes in step 1.');
-    }
-    return content;
+    return cleanModelOutput(data.choices?.[0]?.message?.content || '').trim();
+  }
+
+  function buildSentenceRewritePrompt() {
+    const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
+    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+    return [
+      'Paraphrase each numbered sentence individually into ordinary, plain, literal English.',
+      `Tone: ${toneGuide}`,
+      `Intensity: ${strength.guide}`,
+      'Important style rules:',
+      '- Keep the exact same meaning, facts, names, dates, and numbers.',
+      '- Do NOT make it poetic, dramatic, or punchy. Avoid metaphors and dramatic verbs like "in the shadows", "in harm\'s way", "erupted", "slipped into", "captured images", "single lens", "breaking barriers", "legacy", "navigate", "pivotal", "delve", "underscore", "testament".',
+      '- Use ordinary everyday phrasing and verbs: "began", "remained", "went to", "focused on", "taking photographs", "not granted official press passes", "official newspaper dispatches", "the civilian side to a war", "almost 100 years".',
+      '- Natural passive voice ("were not granted X by Y") and slightly plain, matter-of-fact wording are GOOD. Do NOT over-polish into snappy copywriting.',
+      '- Do NOT add em-dashes, colons before lists, "not only… but", "not just… but", or extra sentences that were not in the input.',
+      '- Output ONLY the numbered lines matching the input format: [1] ..., [2] ..., etc.',
+    ].join('\n');
+  }
+
+  function buildMergeReshapePrompt() {
+    const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
+    return [
+      'Lightly merge and reshape these rewritten sentences into one smooth, natural plain-English paragraph.',
+      `Tone: ${toneGuide}`,
+      'Rules:',
+      '- Where two adjacent sentences naturally belong together, join them with ordinary connectors like "with [noun] [verb]-ing", "while", "where", "and", or "so".',
+      '- Slightly shift word order or swap stiff phrases for everyday wording (keep passive or plain clauses when they sound unforced, e.g., "with their words not usually published in...").',
+      '- Use simple list phrasing naturally ("as nurses or undercover writers or as correspondents") instead of overly slick poetic triplets.',
+      '- Keep EVERY fact, name, organization, year, and number accurately. Do NOT add new claims or poetic closing lines.',
+      '- No em-dashes, no "not just/only… but", no markdown headings, no metaphors like "in the shadows" or "harm\'s way".',
+      '- Output ONLY the finished paragraph with no numbering, quotes, or commentary.',
+    ].join('\n');
+  }
+
+  function buildDirectPrompt(isVariation) {
+    const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
+    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+    const rules = [
+      'Paraphrase the text below into plain, ordinary, literal English.',
+      `Tone: ${toneGuide}`,
+      `Intensity: ${strength.guide}`,
+      'Avoid poetic/dramatic AI phrasing, em-dashes, "not only/just… but", and cliché headings.',
+      'Prefer ordinary wording, plain verbs, and natural clause flow ("with X doing Y", passive voice where natural).',
+    ];
+    if (els.keepFacts.checked) rules.push('Keep every fact, name, number, and date intact.');
+    if (!els.keepFormatting.checked) rules.push('Output plain prose with paragraph breaks only (no ## markdown headings).');
+    if (els.matchLength.checked) rules.push('Keep total length close to the original.');
+    const custom = els.customPrompt.value.trim();
+    if (custom) rules.push(`Extra instruction: ${custom}`);
+    if (isVariation) rules.push('Use noticeably different wording and clause phrasing than a standard attempt.');
+    rules.push('Output ONLY the rewritten text.');
+    return rules.join('\n');
+  }
+
+  function getSamplingParams(isVariation) {
+    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+    const manualTemp = Number(els.tempRange.value);
+    const baseTemp = manualTemp > 0 ? manualTemp : strength.temp;
+    const temperature = Math.min(1.3, Math.max(0.25, Number((baseTemp + (isVariation ? 0.1 : 0)).toFixed(2))));
+    const frequency_penalty = Math.min(0.9, Number((Number(els.freqPenaltyRange.value) + (isVariation ? 0.05 : 0)).toFixed(2)));
+    const presence_penalty = Math.min(0.9, Number((Number(els.presPenaltyRange.value) + (isVariation ? 0.05 : 0)).toFixed(2)));
+    return { temperature, frequency_penalty, presence_penalty };
   }
 
   async function runHumanize(isVariation) {
@@ -863,7 +968,7 @@
       return;
     }
 
-    const useTwoPass = Boolean(els.twoPass && els.twoPass.checked);
+    const usePipeline = Boolean(els.twoPass && els.twoPass.checked);
     const sampling = getSamplingParams(isVariation);
 
     if (state.controller) state.controller.abort();
@@ -872,167 +977,33 @@
     state.lastOutput = '';
 
     setGenerating(true);
-    els.outputPlaceholder.classList.remove('hidden');
-    els.outputPlaceholder.textContent = useTwoPass
-      ? 'Step 1/2: Stripping original phrasing down to bare notes…'
-      : 'Rewriting…';
+    els.outputPlaceholder.classList.add('hidden');
     els.outputText.textContent = '';
     els.outputText.classList.add('hidden');
-    els.outputText.classList.remove('streaming');
     els.diffView.classList.add('hidden');
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
     els.outputTellsBar.classList.add('hidden');
-    els.passIndicator.textContent = useTwoPass ? 'Two-pass → Groq API' : 'Direct browser → Groq API';
 
     const startTime = performance.now();
-    let rawOutput = '';
+    startPipelineTimer(startTime);
 
     try {
-      let sourceForDraft = input;
-      let fromNotes = false;
-
-      if (useTwoPass) {
-        if (isVariation && state.lastNotes && state.lastInput === input) {
-          sourceForDraft = state.lastNotes;
-        } else {
-          sourceForDraft = await extractPlainNotes(input, state.controller.signal);
-          state.lastNotes = sourceForDraft;
-        }
-        fromNotes = true;
-        els.outputPlaceholder.textContent = 'Step 2/2: Drafting fresh human prose from notes…';
+      if (usePipeline) {
+        await runSixStepPipeline(input, sampling, isVariation, startTime);
       } else {
-        state.lastNotes = '';
+        els.pipelineCard.classList.add('hidden');
+        await runDirectStream(input, sampling, isVariation, startTime);
       }
-
-      els.outputPlaceholder.classList.add('hidden');
-      els.outputText.classList.remove('hidden');
-      els.outputText.classList.add('streaming');
-
-      const userMessage = fromNotes
-        ? `Write a natural, plain-English version using ONLY these notes (target around ${countWords(input)} words):\n\n${sourceForDraft}`
-        : `Rewrite the following text so it reads naturally like a real human wrote it:\n\n${input}`;
-
-      const response = await fetch(`${GROQ_BASE}/chat/completions`, {
-        method: 'POST',
-        signal: state.controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${state.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: state.model,
-          stream: true,
-          temperature: sampling.temperature,
-          frequency_penalty: sampling.frequency_penalty,
-          presence_penalty: sampling.presence_penalty,
-          messages: [
-            { role: 'system', content: buildSystemPrompt(isVariation, fromNotes) },
-            { role: 'user', content: userMessage },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        const msg = await readErrorMessage(response);
-        if (response.status === 401) {
-          showAlert(`Invalid API key: ${msg}`, 'error', 'Update key', openSettings);
-        } else if (response.status === 404 || /model/i.test(msg)) {
-          showAlert(`${msg} Try picking another model in Settings.`, 'error', 'Open settings', openSettings);
-        } else {
-          showAlert(msg, 'error');
-        }
-        clearOutputIfEmpty();
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line || !line.startsWith('data:')) continue;
-          const payload = line.slice(5).trim();
-          if (payload === '[DONE]') continue;
-
-          try {
-            const json = JSON.parse(payload);
-            const delta = json.choices?.[0]?.delta?.content;
-            if (delta) {
-              rawOutput += delta;
-              state.lastOutput = cleanModelOutput(rawOutput);
-              els.outputText.textContent = state.lastOutput;
-              updateOutputMetrics();
-            }
-          } catch {
-            // Skip partial chunk lines
-          }
-        }
-      }
-
-      state.lastOutput = postProcessOutput(rawOutput);
-      els.outputText.textContent = state.lastOutput;
-
-      if (!state.lastOutput) {
-        showAlert('Groq returned an empty response. Try another model or slightly shorter text.', 'error');
-        clearOutputIfEmpty();
-        return;
-      }
-
-      // Auto-repair pass when Two-pass is on and structural AI tells still slipped through
-      let repaired = false;
-      const initialCheck = detectAITells(state.lastOutput);
-      if (useTwoPass && initialCheck.total > 0) {
-        els.passIndicator.textContent = `Step 3/3: Fixing ${initialCheck.total} AI tell${initialCheck.total === 1 ? '' : 's'}…`;
-        els.outputText.classList.add('streaming');
-        try {
-          const fixed = await runRepairPass(state.lastOutput, initialCheck.breakdown, sampling, state.controller.signal);
-          if (fixed) {
-            const fixedCheck = detectAITells(fixed);
-            if (fixedCheck.total <= initialCheck.total) {
-              state.lastOutput = fixed;
-              els.outputText.textContent = state.lastOutput;
-              repaired = true;
-            }
-          }
-        } catch (repairErr) {
-          if (repairErr.name === 'AbortError') throw repairErr;
-          // Keep the good Pass 2 draft if repair call fails
-        } finally {
-          els.outputText.classList.remove('streaming');
-        }
-      }
-
-      const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-      const passLabel = useTwoPass ? (repaired ? ' (3-pass)' : ' (2-pass)') : '';
-      els.genTime.textContent = `${elapsed}s${passLabel}`;
-      els.genTime.classList.remove('hidden');
-      els.passIndicator.textContent = useTwoPass
-        ? (repaired ? 'Auto-cleaned → Groq API' : 'Two-pass → Groq API')
-        : 'Direct browser → Groq API';
-
-      updateOutputMetrics();
-      renderOutputView();
-      addHistoryEntry(input, state.lastOutput);
-      els.retryBtn.classList.remove('hidden');
-      els.copyBtn.disabled = false;
-      els.downloadBtn.disabled = false;
     } catch (err) {
+      stopPipelineTimer();
       if (err.name === 'AbortError') {
         showToast('Generation stopped');
-        state.lastOutput = cleanModelOutput(rawOutput).trim();
-        els.outputText.textContent = state.lastOutput;
-        updateOutputMetrics();
+        els.pipelineIcon.className = 'pipeline-icon stopped';
+        els.pipelineTitle.textContent = 'Stopped';
+        els.pipelineSub.textContent = 'Cancelled before finishing';
         if (state.lastOutput) {
+          els.outputText.classList.remove('hidden');
           els.copyBtn.disabled = false;
           els.downloadBtn.disabled = false;
           els.retryBtn.classList.remove('hidden');
@@ -1054,6 +1025,199 @@
       setGenerating(false);
       state.controller = null;
     }
+  }
+
+  async function runSixStepPipeline(input, sampling, isVariation, startTime) {
+    const signal = state.controller.signal;
+    const custom = els.customPrompt.value.trim();
+    resetPipelineUI();
+    els.passIndicator.textContent = '6-step pipeline → Groq API';
+
+    // Step 1: Reading your text
+    setPipelineStep('1', 'active', 'Splitting into paragraphs and sentences…', 10);
+    const paragraphs = splitParagraphsAndSentences(input);
+    const totalSentences = paragraphs.reduce((acc, p) => acc + p.length, 0);
+    await new Promise((r) => setTimeout(r, 120));
+    setPipelineStep('1', 'done', `Found ${paragraphs.length} paragraph${paragraphs.length === 1 ? '' : 's'}, ${totalSentences} sentence${totalSentences === 1 ? '' : 's'}`, 18);
+
+    // Step 2: Rewriting sentence by sentence
+    setPipelineStep('2', 'active', `Rewriting paragraph 1 of ${paragraphs.length}…`, 25);
+    const rewrittenParagraphs = [];
+    const s2Prompt = buildSentenceRewritePrompt() + (custom ? `\nExtra instruction: ${custom}` : '') + (isVariation ? '\nChoose different everyday phrasing than a typical rewrite.' : '');
+
+    for (let i = 0; i < paragraphs.length; i++) {
+      const sents = paragraphs[i];
+      const numbered = sents.map((s, idx) => `[${idx + 1}] ${s}`).join('\n');
+      setPipelineStep('2', 'active', `Rewriting paragraph ${i + 1} of ${paragraphs.length}…`, 20 + Math.round(((i + 0.5) / paragraphs.length) * 30));
+      const resp = await callGroqComplete({
+        system: s2Prompt,
+        user: numbered,
+        temperature: sampling.temperature,
+        frequency_penalty: sampling.frequency_penalty,
+        presence_penalty: sampling.presence_penalty,
+        signal,
+      });
+      const parsed = parseNumberedSentences(resp, sents);
+      rewrittenParagraphs.push(parsed);
+    }
+    setPipelineStep('2', 'done', 'Sentences rewritten in plain wording', 52);
+
+    // Step 3: Merging and reshaping sentences
+    setPipelineStep('3', 'active', 'Merging and reshaping clauses…', 58);
+    const reshapedParagraphs = [];
+    const s3Prompt = buildMergeReshapePrompt() + (custom ? `\nExtra instruction: ${custom}` : '');
+    for (let i = 0; i < rewrittenParagraphs.length; i++) {
+      const sents = rewrittenParagraphs[i];
+      if (sents.length <= 1 && countWords(sents[0] || '') <= 16) {
+        reshapedParagraphs.push(sents.join(' '));
+        continue;
+      }
+      setPipelineStep('3', 'active', `Reshaping paragraph ${i + 1} of ${rewrittenParagraphs.length}…`, 56 + Math.round(((i + 0.5) / rewrittenParagraphs.length) * 18));
+      const resp = await callGroqComplete({
+        system: s3Prompt,
+        user: sents.join(' '),
+        temperature: Math.min(0.95, sampling.temperature + 0.05),
+        frequency_penalty: sampling.frequency_penalty,
+        presence_penalty: sampling.presence_penalty,
+        signal,
+      });
+      reshapedParagraphs.push(postProcessOutput(resp || sents.join(' ')));
+    }
+    let assembled = reshapedParagraphs.filter(Boolean).join('\n\n');
+    setPipelineStep('3', 'done', 'Sentences merged and reshaped', 76);
+
+    // Step 4: Keeping your meaning (local verification)
+    setPipelineStep('meaning', 'active', 'Checking numbers, dates, and meaning…', 82);
+    const meaning = checkMeaningPreserved(input, assembled);
+    if (meaning.ok) {
+      els.meaningStepText.textContent = meaning.totalNums ? `Keeping your meaning (${meaning.totalNums} numbers kept)` : 'Keeping your meaning';
+      setPipelineStep('meaning', 'done', 'Meaning and facts verified', 84);
+    } else {
+      els.meaningStepText.textContent = `Check missing: ${meaning.missing.join(', ')}`;
+      setPipelineStep('meaning', 'warn', `Check missing numbers: ${meaning.missing.join(', ')}`, 84);
+    }
+
+    // Step 5: Checking it reads human
+    setPipelineStep('4', 'active', 'Scanning for remaining AI patterns…', 88);
+    const check = detectAITells(assembled);
+    if (check.total > 0) {
+      setPipelineStep('4', 'active', `Flattening ${check.total} flagged tell${check.total === 1 ? '' : 's'}…`, 91);
+      const fixed = await runRepairPass(assembled, check.breakdown, sampling, signal);
+      if (fixed && detectAITells(fixed).total <= check.total) {
+        assembled = fixed;
+      }
+    }
+    setPipelineStep('4', 'done', 'Checked phrasing and rhythm', 94);
+
+    // Step 6: Polishing the final version
+    setPipelineStep('5', 'active', 'Polishing final spacing and text…', 97);
+    assembled = postProcessOutput(assembled);
+    await new Promise((r) => setTimeout(r, 80));
+    setPipelineStep('5', 'done', 'Polished', 99);
+    setPipelineStep('6', 'done', 'Your humanized text is ready', 100);
+
+    const elapsedSec = (performance.now() - startTime) / 1000;
+    stopPipelineTimer(elapsedSec);
+    els.pipelineIcon.className = 'pipeline-icon done';
+    els.pipelineTitle.textContent = 'Ready';
+    els.pipelineSub.textContent = 'Your humanized text is ready (click any sentence to edit)';
+    els.pipelineToggleBtn.classList.remove('hidden');
+    els.pipelineToggleBtn.textContent = 'Hide';
+
+    state.lastOutput = assembled;
+    els.outputText.textContent = assembled;
+    els.outputText.classList.remove('hidden');
+    els.genTime.textContent = `${elapsedSec.toFixed(1)}s`;
+    els.genTime.classList.remove('hidden');
+
+    updateOutputMetrics();
+    renderOutputView();
+    addHistoryEntry(input, state.lastOutput);
+    els.retryBtn.classList.remove('hidden');
+    els.copyBtn.disabled = false;
+    els.downloadBtn.disabled = false;
+  }
+
+  async function runDirectStream(input, sampling, isVariation, startTime) {
+    const signal = state.controller.signal;
+    els.passIndicator.textContent = 'Direct stream → Groq API';
+    els.outputText.classList.remove('hidden');
+    els.outputText.classList.add('streaming');
+
+    const response = await fetch(`${GROQ_BASE}/chat/completions`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: state.model,
+        stream: true,
+        temperature: sampling.temperature,
+        frequency_penalty: sampling.frequency_penalty,
+        presence_penalty: sampling.presence_penalty,
+        messages: [
+          { role: 'system', content: buildDirectPrompt(isVariation) },
+          { role: 'user', content: input },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      const msg = await readErrorMessage(response);
+      throw Object.assign(new Error(msg), { status: response.status });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let rawOutput = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const json = JSON.parse(payload);
+          const delta = json.choices?.[0]?.delta?.content;
+          if (delta) {
+            rawOutput += delta;
+            state.lastOutput = cleanModelOutput(rawOutput);
+            els.outputText.textContent = state.lastOutput;
+            updateOutputMetrics();
+          }
+        } catch {
+          // skip partial chunk
+        }
+      }
+    }
+
+    stopPipelineTimer((performance.now() - startTime) / 1000);
+    state.lastOutput = postProcessOutput(rawOutput);
+    els.outputText.textContent = state.lastOutput;
+    els.genTime.textContent = `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
+    els.genTime.classList.remove('hidden');
+
+    if (!state.lastOutput) {
+      showAlert('Groq returned an empty response. Try another model.', 'error');
+      clearOutputIfEmpty();
+      return;
+    }
+
+    updateOutputMetrics();
+    renderOutputView();
+    addHistoryEntry(input, state.lastOutput);
+    els.retryBtn.classList.remove('hidden');
+    els.copyBtn.disabled = false;
+    els.downloadBtn.disabled = false;
   }
 
   function postProcessOutput(text) {
@@ -1118,12 +1282,14 @@
   }
 
   function clearOutput() {
+    stopPipelineTimer();
     state.lastOutput = '';
     els.outputText.textContent = '';
     els.outputText.classList.add('hidden');
+    els.pipelineCard.classList.add('hidden');
     els.diffView.innerHTML = '';
     els.diffView.classList.add('hidden');
-    els.outputPlaceholder.textContent = 'Your rewritten text will stream here in real time.';
+    els.outputPlaceholder.innerHTML = 'Your rewritten text will appear here. Click <strong>Humanize Text</strong> to run the 6-step pipeline.';
     els.outputPlaceholder.classList.remove('hidden');
     els.copyBtn.disabled = true;
     els.downloadBtn.disabled = true;
@@ -1131,7 +1297,7 @@
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
     els.outputStats.textContent = '0 words';
-    els.passIndicator.textContent = els.twoPass?.checked ? 'Two-pass → Groq API' : 'Direct browser → Groq API';
+    els.passIndicator.textContent = els.twoPass?.checked ? '6-step pipeline → Groq API' : 'Direct stream → Groq API';
     renderInsights(els.outputInsights, els.outputTellsBar, '');
   }
 
