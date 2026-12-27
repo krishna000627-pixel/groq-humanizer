@@ -85,8 +85,23 @@ def word_set(s: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", s.lower()))
 
 
+def extract_proper_terms(sentence: str) -> set[str]:
+    """Extract mid-sentence capitalized proper nouns/acronyms (e.g. UNESCO, Spain, Gellhorn)."""
+    tokens = re.findall(r"\b[A-Z][A-Za-z0-9-]{1,}\b", sentence)
+    if not tokens:
+        return set()
+    # Skip the very first word if it is only sentence-case (keep acronyms like UNESCO)
+    first_word = sentence.strip().split()[0].strip(".,!?;:\"'()")
+    terms: set[str] = set()
+    for tok in tokens:
+        if tok == first_word and not tok.isupper():
+            continue
+        terms.add(tok)
+    return terms
+
+
 def score_candidate(original: str, candidate: str) -> float:
-    """Prefer paraphrases that preserve facts/numbers while genuinely changing phrasing."""
+    """Prefer paraphrases that preserve facts/numbers/names while genuinely changing phrasing."""
     cand = candidate.strip()
     if not cand:
         return -999.0
@@ -104,13 +119,22 @@ def score_candidate(original: str, candidate: str) -> float:
     else:
         score -= 4.0
 
-    # Reward keeping exact numbers/years from original
+    # Strongly reward keeping exact numbers/years from original
     orig_nums = set(NUMBER_RE.findall(original))
     if orig_nums:
         kept = sum(1 for n in orig_nums if n in cand)
-        score += (kept / len(orig_nums)) * 6.0
+        score += (kept / len(orig_nums)) * 8.0
         if kept < len(orig_nums):
-            score -= (len(orig_nums) - kept) * 3.0
+            score -= (len(orig_nums) - kept) * 4.0
+
+    # Strongly reward keeping proper nouns/acronyms (e.g. UNESCO, Gaza, Martha)
+    proper = extract_proper_terms(original)
+    if proper:
+        cand_lower = cand.lower()
+        kept_names = sum(1 for t in proper if t.lower() in cand_lower)
+        score += (kept_names / len(proper)) * 6.0
+        if kept_names < len(proper):
+            score -= (len(proper) - kept_names) * 3.0
 
     # Reward genuine wording difference (lower Jaccard overlap)
     ow = word_set(original)
@@ -119,10 +143,10 @@ def score_candidate(original: str, candidate: str) -> float:
         jaccard = len(ow & cw) / len(ow | cw)
         if jaccard >= 0.98:
             score -= 2.5  # almost identical copy
-        elif 0.25 <= jaccard <= 0.78:
+        elif 0.30 <= jaccard <= 0.80:
             score += (1.0 - jaccard) * 3.5
-        elif jaccard < 0.15:
-            score -= 2.0  # likely hallucinated / drifted too far
+        elif jaccard < 0.20:
+            score -= 3.5  # likely hallucinated / drifted too far
 
     # Penalize em-dashes and leftover AI phrases
     score -= cand.count("—") * 1.2
@@ -166,27 +190,25 @@ def paraphrase_sentence(
             num_beams=4,
             num_return_sequences=3,
             no_repeat_ngram_size=2,
-            repetition_penalty=1.3,
+            repetition_penalty=1.1,
         )
     elif STRENGTH == "deep":
         gen_kwargs = dict(
             do_sample=True,
-            top_p=0.92,
-            top_k=50,
-            temperature=1.05,
-            num_return_sequences=5,
-            no_repeat_ngram_size=2,
-            repetition_penalty=1.45,
-        )
-    else:  # balanced (default) — diverse sampling without deprecated group beam search
-        gen_kwargs = dict(
-            do_sample=True,
             top_p=0.9,
             top_k=40,
-            temperature=0.85,
+            temperature=0.82,
+            num_return_sequences=6,
+            no_repeat_ngram_size=2,
+            repetition_penalty=1.15,
+        )
+    else:  # balanced (default) — faithful beam search with proper-noun/number scoring
+        gen_kwargs = dict(
+            do_sample=False,
+            num_beams=6,
             num_return_sequences=5,
             no_repeat_ngram_size=2,
-            repetition_penalty=1.4,
+            repetition_penalty=1.15,
         )
 
     max_new = min(320, max(64, int(len(sentence.split()) * 2.4)))
