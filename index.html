@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Humanize — Groq Text Humanizer</title>
+  <meta name="description" content="Rewrite robotic text into natural, human-sounding prose directly in your browser using your own Groq API key." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231d4ed8'/><path d='M9 22V10h3v4.8h8V10h3v12h-3v-4.6h-8V22H9z' fill='white'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">H</div>
+        <div>
+          <h1 class="brand-title">Humanize</h1>
+          <p class="brand-sub">Natural rewrites powered by Groq</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="historyBtn" class="btn btn-ghost" title="Recent rewrites" aria-haspopup="dialog" aria-controls="historyDrawer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l4 2" />
+          </svg>
+          <span>History</span>
+          <span id="historyCount" class="badge hidden">0</span>
+        </button>
+
+        <button type="button" id="keyBtn" class="btn btn-outline key-status" aria-haspopup="dialog" aria-controls="settingsModal">
+          <span class="status-dot" id="keyDot" aria-hidden="true"></span>
+          <span id="keyBtnLabel">Add API Key</span>
+        </button>
+
+        <button type="button" id="themeBtn" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Controls Bar -->
+    <section class="controls-bar" aria-label="Rewrite settings">
+      <div class="control-group">
+        <span class="control-label">Tone</span>
+        <div class="segmented" role="radiogroup" aria-label="Tone preset" id="toneGroup">
+          <button type="button" class="seg-btn active" data-tone="natural" role="radio" aria-checked="true">Natural</button>
+          <button type="button" class="seg-btn" data-tone="casual" role="radio" aria-checked="false">Casual</button>
+          <button type="button" class="seg-btn" data-tone="professional" role="radio" aria-checked="false">Professional</button>
+          <button type="button" class="seg-btn" data-tone="academic" role="radio" aria-checked="false">Academic</button>
+          <button type="button" class="seg-btn" data-tone="concise" role="radio" aria-checked="false">Concise</button>
+          <button type="button" class="seg-btn" data-tone="storytelling" role="radio" aria-checked="false">Storytelling</button>
+        </div>
+      </div>
+
+      <div class="controls-row-secondary">
+        <div class="control-group slider-group">
+          <label for="strengthRange" class="control-label">
+            Strength: <strong id="strengthLabel">Balanced</strong>
+          </label>
+          <input type="range" id="strengthRange" min="1" max="3" step="1" value="2" />
+          <div class="range-ticks" aria-hidden="true">
+            <span>Light</span>
+            <span>Balanced</span>
+            <span>Deep</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="modelQuickSelect" class="control-label">Model</label>
+          <select id="modelQuickSelect" class="select-input" aria-label="Groq model"></select>
+        </div>
+
+        <div class="control-group toggles-group">
+          <span class="control-label">Preserve</span>
+          <div class="chip-row">
+            <label class="chip">
+              <input type="checkbox" id="keepFacts" checked />
+              <span>Facts &amp; numbers</span>
+            </label>
+            <label class="chip">
+              <input type="checkbox" id="keepFormatting" checked />
+              <span>Formatting</span>
+            </label>
+            <label class="chip">
+              <input type="checkbox" id="matchLength" checked />
+              <span>Length</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <details class="extra-instructions">
+        <summary>Optional custom instructions</summary>
+        <input
+          type="text"
+          id="customPrompt"
+          class="text-input"
+          placeholder="e.g. Use British English, avoid contractions, sound like a newsletter writer…"
+          maxlength="300"
+        />
+      </details>
+    </section>
+
+    <!-- Error / Notice Banner -->
+    <div id="alertBanner" class="alert hidden" role="alert">
+      <span id="alertText"></span>
+      <button type="button" id="alertAction" class="btn btn-sm btn-ghost hidden"></button>
+      <button type="button" id="alertDismiss" class="btn btn-icon btn-sm" aria-label="Dismiss alert">×</button>
+    </div>
+
+    <!-- Workspace -->
+    <main class="workspace">
+      <!-- Input Pane -->
+      <section class="pane" aria-label="Original text">
+        <div class="pane-header">
+          <div class="pane-title-wrap">
+            <h2 class="pane-title">Original text</h2>
+            <span class="meta-pill" id="inputStats">0 words</span>
+          </div>
+          <div class="pane-actions">
+            <button type="button" id="sampleBtn" class="btn btn-ghost btn-sm">Sample</button>
+            <button type="button" id="pasteBtn" class="btn btn-ghost btn-sm">Paste</button>
+            <button type="button" id="clearBtn" class="btn btn-ghost btn-sm">Clear</button>
+          </div>
+        </div>
+
+        <textarea
+          id="inputText"
+          class="editor"
+          placeholder="Paste AI-generated or stiff text here to rewrite it into natural, readable prose…"
+          spellcheck="true"
+        ></textarea>
+
+        <div class="pane-footer">
+          <div class="insights" id="inputInsights">
+            <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
+            <span title="Common robotic/AI transition clichés detected">Clichés: <strong>0</strong></span>
+          </div>
+          <span class="shortcut-hint">Ctrl + Enter to humanize</span>
+        </div>
+      </section>
+
+      <!-- Output Pane -->
+      <section class="pane pane-output" aria-label="Humanized text">
+        <div class="pane-header">
+          <div class="pane-title-wrap">
+            <h2 class="pane-title">Humanized</h2>
+            <span class="meta-pill" id="outputStats">0 words</span>
+            <span class="meta-pill delta hidden" id="wordDelta"></span>
+          </div>
+          <div class="pane-actions">
+            <div class="mini-tabs" role="tablist" aria-label="Output view">
+              <button type="button" class="mini-tab active" data-view="clean" role="tab" aria-selected="true">Clean</button>
+              <button type="button" class="mini-tab" data-view="diff" role="tab" aria-selected="false">Diff</button>
+            </div>
+            <button type="button" id="copyBtn" class="btn btn-ghost btn-sm" disabled>Copy</button>
+            <button type="button" id="downloadBtn" class="btn btn-ghost btn-sm" disabled>Save .txt</button>
+          </div>
+        </div>
+
+        <div id="outputWrap" class="output-wrap">
+          <div id="outputPlaceholder" class="output-placeholder">
+            Your rewritten text will stream here in real time.
+          </div>
+          <div id="outputText" class="output-content hidden" aria-live="polite"></div>
+          <div id="diffView" class="output-content diff-content hidden"></div>
+        </div>
+
+        <div class="pane-footer">
+          <div class="insights" id="outputInsights">
+            <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
+            <span title="Common robotic/AI transition clichés detected">Clichés: <strong>0</strong></span>
+            <span id="genTime" class="hidden"></span>
+          </div>
+          <span class="privacy-note">Direct browser → Groq API</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- Primary Action Bar -->
+    <div class="action-bar">
+      <button type="button" id="humanizeBtn" class="btn btn-primary btn-lg">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
+        </svg>
+        <span id="humanizeLabel">Humanize Text</span>
+      </button>
+
+      <button type="button" id="stopBtn" class="btn btn-danger btn-lg hidden">
+        Stop generating
+      </button>
+
+      <button type="button" id="retryBtn" class="btn btn-outline btn-lg hidden">
+        Try another variation
+      </button>
+    </div>
+
+    <footer class="footer">
+      <p>
+        Bring your own <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq API key</a>.
+        Your key and history stay in your browser's <code>localStorage</code> and are never sent to any third-party server.
+      </p>
+      <p class="footer-note">Rhythm &amp; cliché counts are simple local writing heuristics, not AI-detector scores.</p>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
+    <form method="dialog" class="modal-card" id="settingsForm">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Groq API Settings</h2>
+        <button type="button" class="btn btn-icon" id="closeSettingsBtn" aria-label="Close settings">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="field">
+          <label for="apiKeyInput" class="field-label">Groq API Key</label>
+          <div class="input-with-btn">
+            <input
+              type="password"
+              id="apiKeyInput"
+              class="text-input mono"
+              placeholder="gsk_..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-sm">Show</button>
+          </div>
+          <p class="field-help">
+            Need a free key? Create one at
+            <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>.
+          </p>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label for="modelSelect" class="field-label">Model</label>
+            <button type="button" id="refreshModelsBtn" class="btn btn-ghost btn-sm">Refresh list</button>
+          </div>
+          <select id="modelSelect" class="select-input full-width"></select>
+          <input
+            type="text"
+            id="customModelInput"
+            class="text-input mono hidden"
+            placeholder="Enter custom Groq model ID"
+          />
+          <p class="field-help" id="modelStatus">
+            Uses your account's live model list after verifying your key.
+          </p>
+        </div>
+
+        <div class="privacy-box">
+          <strong>Privacy &amp; security:</strong> Because this site is hosted statically on GitHub Pages,
+          there is no backend server. Your API key is stored only in this browser's <code>localStorage</code>
+          and sent directly to <code>https://api.groq.com</code>. Don't save your key on a shared or public computer.
+        </div>
+
+        <p id="settingsFeedback" class="feedback hidden"></p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="clearKeyBtn" class="btn btn-ghost danger-text">Remove key</button>
+        <div class="modal-footer-right">
+          <button type="button" id="testKeyBtn" class="btn btn-outline">Test &amp; Save</button>
+          <button type="submit" id="saveSettingsBtn" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- History Drawer -->
+  <dialog id="historyDrawer" class="drawer" aria-labelledby="historyTitle">
+    <div class="drawer-card">
+      <div class="modal-header">
+        <h2 id="historyTitle">Recent Rewrites</h2>
+        <div class="drawer-header-actions">
+          <button type="button" id="clearHistoryBtn" class="btn btn-ghost btn-sm danger-text">Clear all</button>
+          <button type="button" id="closeHistoryBtn" class="btn btn-icon" aria-label="Close history">×</button>
+        </div>
+      </div>
+      <div id="historyList" class="drawer-body"></div>
+    </div>
+  </dialog>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
