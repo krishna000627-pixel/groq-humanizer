@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Chunked sentence-by-sentence humanizer (Humarin T5-base, BART-paraphrase, PAWS, Hybrid)
-with auto ~400-word chunking, standalone title stripping, and exact sentence cache tracking."""
+"""Finalized Hybrid Humanizer: BART-paraphrase -> Humarin T5-base (1x or 2x Humarin).
+Includes invented-name blocker, negation/number guards, standalone title stripping,
+auto ~380-word chunking, and exact sentence cache tracking."""
 
 from __future__ import annotations
 
@@ -26,12 +27,10 @@ OUTPUT_DIR = ROOT / "output"
 CACHE_DIR = ROOT / ".t5-cache"
 CACHE_FILE = CACHE_DIR / "sentence_cache.json"
 
-HUMARIN_ID = "humarin/chatgpt_paraphraser_on_T5_base"
 BART_ID = "eugenesiow/bart-paraphrase"
-PAWS_ID = "Vamsi/T5_Paraphrase_Paws"
+HUMARIN_ID = "humarin/chatgpt_paraphraser_on_T5_base"
 
-MODEL_SPEC = os.environ.get("MODEL_NAME", HUMARIN_ID).strip()
-PASSES = max(1, min(3, int(os.environ.get("PASSES", "2") or "2")))
+PASSES = 1 if str(os.environ.get("PASSES", "2")).strip() == "1" else 2
 INPUT_FILE = os.environ.get("INPUT_FILE", "").strip()
 TRANSLATE_HOPS = os.environ.get("TRANSLATE_HOPS", "none").strip().lower()
 STRENGTH = os.environ.get("STRENGTH", "balanced").strip().lower()
@@ -43,8 +42,20 @@ ABBREV_RE = re.compile(
     r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|vs|etc|e\.g|i\.e|U\.S|U\.K|No|Inc|Ltd|St)\.$",
     re.IGNORECASE,
 )
+HONORIFIC_RE = re.compile(r"\b(Mr|Mrs|Ms|Dr|Prof)\.\s+[A-Z][a-z]+")
 MD_HEADING_RE = re.compile(r"^#{1,6}\s+.*$")
 NUMBER_RE = re.compile(r"\b\d{2,4}(?:,\d{3})*\b")
+COMMON_SENT_WORDS = {
+    "The", "This", "That", "These", "Those", "There", "Their", "They", "Then",
+    "When", "Where", "While", "Which", "With", "Without", "Since", "Although",
+    "Also", "Many", "Most", "More", "Some", "Such", "After", "Before", "During",
+    "Between", "Through", "Over", "Under", "Even", "Still", "However", "Despite",
+    "Because", "Women", "Female", "Journalists", "Reporters", "Online", "Local",
+    "Global", "World", "War", "Wars", "Conflict", "Conflicts", "Frontlines",
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    "January", "February", "March", "April", "May", "June", "July", "August",
+    "September", "October", "November", "December",
+}
 NEGATION_WORDS = {
     "not", "never", "without", "no", "none", "neither", "cannot",
     "can't", "don't", "doesn't", "didn't", "won't", "weren't", "wasn't",
@@ -72,29 +83,18 @@ POLISH_REPLACEMENTS = [
 ]
 
 
-def resolve_pass_chain(model_spec: str, passes: int) -> list[str]:
-    spec = model_spec.strip()
-    if spec == "hybrid:bart+humarin":
-        chain = [BART_ID, HUMARIN_ID]
-        if passes >= 3:
-            chain.append(HUMARIN_ID)
-        return chain
-    return [spec] * passes
-
-
-def is_bart(model_id: str) -> bool:
-    return "bart" in model_id.lower()
+def resolve_pass_chain(passes: int) -> list[str]:
+    """1x = BART -> Humarin; 2x = BART -> Humarin -> Humarin (never re-runs BART)."""
+    return [BART_ID, HUMARIN_ID] if passes <= 1 else [BART_ID, HUMARIN_ID, HUMARIN_ID]
 
 
 def is_standalone_title(line: str, idx: int) -> bool:
-    """Detect plain standalone essay titles/subheadings without ## markers."""
     s = line.strip()
     if not s or s.endswith((".", "!", "?", ";", ",")):
         return False
     words = s.split()
     if len(words) < 2 or len(words) > 22:
         return False
-    # Likely a title if it is short with no terminal punctuation
     if idx == 0 or len(words) <= 9:
         return True
     if ":" in s and len(words) <= 18:
@@ -203,7 +203,6 @@ def parse_paragraphs(text: str, max_words: int = 40) -> list[list[str]]:
 
 
 def build_chunks(paragraphs: list[str], target_words: int = CHUNK_TARGET_WORDS) -> list[dict]:
-    """Group paragraphs cleanly into ~380-word chunks (never splitting mid-sentence)."""
     chunks: list[list[str]] = []
     current: list[str] = []
     cur_words = 0
@@ -214,7 +213,6 @@ def build_chunks(paragraphs: list[str], target_words: int = CHUNK_TARGET_WORDS) 
             continue
         pw = len(p.split())
         if pw > target_words * 1.25:
-            # Split single giant paragraph cleanly on sentence boundaries
             for s in split_sentences(p, 999):
                 sw = len(s.split())
                 if current and cur_words + sw > target_words:
@@ -241,11 +239,10 @@ def build_chunks(paragraphs: list[str], target_words: int = CHUNK_TARGET_WORDS) 
     if current:
         chunks.append(current)
 
-    result: list[dict] = []
-    for i, paras in enumerate(chunks, 1):
-        txt = "\n\n".join(paras).strip()
-        result.append({"index": i, "words": len(txt.split()), "text": txt})
-    return result
+    return [
+        {"index": i, "words": len("\n\n".join(paras).split()), "text": "\n\n".join(paras).strip()}
+        for i, paras in enumerate(chunks, 1)
+    ]
 
 
 def word_list(s: str) -> list[str]:
@@ -253,11 +250,39 @@ def word_list(s: str) -> list[str]:
 
 
 def extract_proper_terms(sentence: str) -> set[str]:
+    """Extract mid-sentence proper nouns and all-caps acronyms (e.g. UNESCO, Gaza, Akleh)."""
     tokens = re.findall(r"\b[A-Z][A-Za-z0-9-]{1,}\b", sentence)
     if not tokens:
         return set()
     first_word = sentence.strip().split()[0].strip(".,!?;:\"'()")
-    return {tok for tok in tokens if not (tok == first_word and not tok.isupper())}
+    terms: set[str] = set()
+    for tok in tokens:
+        if tok == first_word and not tok.isupper():
+            continue
+        if tok in COMMON_SENT_WORDS and not tok.isupper():
+            continue
+        terms.add(tok)
+    return terms
+
+
+def find_invented_names(source_text: str, candidate_text: str) -> list[str]:
+    """Detect capitalized proper nouns or Mr./Mrs./Dr. names absent from the source text."""
+    src_lower = source_text.lower()
+    invented: set[str] = set()
+
+    for m in HONORIFIC_RE.finditer(candidate_text):
+        phrase = m.group(0)
+        if phrase.lower() not in src_lower:
+            invented.add(phrase)
+
+    for tok in extract_proper_terms(candidate_text):
+        if len(tok) <= 2 and not tok.isupper():
+            continue
+        if tok.lower() not in src_lower:
+            # Skip simple words appearing lowercase in source (e.g. sentence-boundary capitalization)
+            invented.add(tok)
+
+    return sorted(invented)
 
 
 def score_candidate(original: str, candidate: str) -> float:
@@ -270,6 +295,7 @@ def score_candidate(original: str, candidate: str) -> float:
     cw_list = word_list(cand)
     ratio = len(cw_list) / max(1, len(ow_list))
 
+    # Length faithfulness
     if 0.68 <= ratio <= 1.40:
         score += 2.0
     elif 0.50 <= ratio <= 1.65:
@@ -277,6 +303,7 @@ def score_candidate(original: str, candidate: str) -> float:
     else:
         score -= 4.5
 
+    # Exact numbers/years preserved
     orig_nums = set(NUMBER_RE.findall(original))
     if orig_nums:
         kept = sum(1 for n in orig_nums if n in cand)
@@ -284,25 +311,37 @@ def score_candidate(original: str, candidate: str) -> float:
         if kept < len(orig_nums):
             score -= (len(orig_nums) - kept) * 4.5
 
+    # Original proper nouns/acronyms preserved
     proper = extract_proper_terms(original)
     if proper:
         cand_lower = cand.lower()
         kept_names = sum(1 for t in proper if t.lower() in cand_lower)
-        score += (kept_names / len(proper)) * 6.5
+        score += (kept_names / len(proper)) * 7.0
         if kept_names < len(proper):
-            score -= (len(proper) - kept_names) * 3.5
+            score -= (len(proper) - kept_names) * 4.0
 
+    # HARD blocker against invented fake names (e.g. Mr. Williams, Alan Henik)
+    invented = find_invented_names(original, cand)
+    for item in invented:
+        if "." in item:
+            score -= 12.0  # invented Mr./Mrs./Dr. honorific
+        else:
+            score -= 8.0
+
+    # Negation / polarity preservation
     orig_negs = sum(1 for w in ow_list if w in NEGATION_WORDS)
     cand_negs = sum(1 for w in cw_list if w in NEGATION_WORDS)
     if orig_negs != cand_negs:
         score -= abs(orig_negs - cand_negs) * 2.5
 
+    # Penalize repeated word loops
     orig_counts = collections.Counter(w for w in ow_list if len(w) >= 5)
     cand_counts = collections.Counter(w for w in cw_list if len(w) >= 5)
     for w, count in cand_counts.items():
         if count >= 2 and count > orig_counts.get(w, 0) + 1:
             score -= (count - orig_counts.get(w, 0)) * 3.0
 
+    # Reward meaningful rephrasing without drifting off-topic
     ow = set(ow_list)
     cw = set(cw_list)
     if ow and cw:
@@ -334,12 +373,7 @@ def polish_text(text: str) -> str:
 
 
 def format_prompt(model_id: str, sentence: str) -> str:
-    ml = model_id.lower()
-    if "bart" in ml:
-        return sentence
-    if "paws" in ml:
-        return f"paraphrase: {sentence} </s>"
-    return f"paraphrase: {sentence}"
+    return sentence if "bart" in model_id.lower() else f"paraphrase: {sentence}"
 
 
 def paraphrase_sentence(
@@ -377,7 +411,7 @@ def paraphrase_sentence(
             num_beams=1,
             top_p=0.9,
             top_k=40,
-            temperature=0.82,
+            temperature=0.8,
             num_return_sequences=6,
             no_repeat_ngram_size=2,
             repetition_penalty=1.15,
@@ -411,7 +445,7 @@ def paraphrase_sentence(
 def translate_chunk_mymemory(text: str, src: str, dst: str) -> str:
     params = urllib.parse.urlencode({"q": text, "langpair": f"{src}|{dst}"})
     url = f"https://api.mymemory.translated.net/get?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": "humanize-pipeline/4.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "humanize-pipeline/5.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if data.get("quotaFinished"):
@@ -473,7 +507,7 @@ def main() -> None:
         return
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    pass_chain = resolve_pass_chain(MODEL_SPEC, PASSES)
+    pass_chain = resolve_pass_chain(PASSES)
     cache = load_cache()
     print(f"Chain: {' -> '.join(pass_chain)} | strength={STRENGTH} | mt={TRANSLATE_HOPS} | bypass={BYPASS_CACHE}")
     print(f"Loaded sentence cache: {len(cache)} entries")
@@ -510,7 +544,6 @@ def main() -> None:
 
     for pass_idx, model_id in enumerate(pass_chain, 1):
         print(f"\n=== Pass {pass_idx}/{len(pass_chain)}: {model_id} ===")
-
         for path in files:
             paragraphs = parse_paragraphs(working[path], 40)
             total_sents = sum(len(p) for p in paragraphs)
@@ -523,7 +556,7 @@ def main() -> None:
                 rewritten_sents: list[str] = []
                 for s in sents:
                     done += 1
-                    s_key = sha_key(model_id, STRENGTH, s)
+                    s_key = sha_key(model_id, STRENGTH, "v9", s)
                     if not BYPASS_CACHE and s_key in cache:
                         stats[path]["hits"] += 1
                         print(f"  [P{pass_idx} {done}/{total_sents}] HIT ({s_key})")
@@ -541,9 +574,9 @@ def main() -> None:
             save_cache(cache)
 
     summary_lines: list[str] = [
-        "## Humanizer Results",
-        f"- **Model / Chain:** `{' → '.join(pass_chain)}`",
-        f"- **Passes:** `{len(pass_chain)}x` | **Strength:** `{STRENGTH}` | **MT:** `{TRANSLATE_HOPS}`",
+        "## Hybrid Humanizer Results (BART → Humarin)",
+        f"- **Chain:** `{' → '.join(pass_chain)}`",
+        f"- **Passes:** `{PASSES}x` | **Strength:** `{STRENGTH}` | **MT:** `{TRANSLATE_HOPS}`",
         "",
     ]
 
@@ -566,7 +599,8 @@ def main() -> None:
 
         orig_nums = set(NUMBER_RE.findall(raw))
         missing_nums = sorted(n for n in orig_nums if n not in result)
-        doc_key = sha_key(MODEL_SPEC, str(PASSES), STRENGTH, TRANSLATE_HOPS, str(STRIP_HEADINGS), raw.strip())
+        invented_names = find_invented_names(raw, result)
+        doc_key = sha_key("hybrid:bart+humarin", str(PASSES), STRENGTH, TRANSLATE_HOPS, str(STRIP_HEADINGS), raw.strip())
 
         out_path = OUTPUT_DIR / f"{path.stem}.humanized.txt"
         out_path.write_text(result + "\n", encoding="utf-8")
@@ -575,9 +609,9 @@ def main() -> None:
         st = stats[path]
         meta = {
             "cacheKey": doc_key,
-            "model": MODEL_SPEC,
+            "model": "hybrid:bart+humarin",
             "chain": pass_chain,
-            "passes": len(pass_chain),
+            "passes": PASSES,
             "strength": STRENGTH,
             "translateHops": TRANSLATE_HOPS,
             "stripHeadings": STRIP_HEADINGS,
@@ -587,18 +621,21 @@ def main() -> None:
             "freshRuns": st["fresh"],
             "cacheStoreSize": len(cache),
             "missingNumbers": missing_nums,
+            "inventedNames": invented_names,
             "elapsedSeconds": elapsed,
             "chunks": chunks,
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         (OUTPUT_DIR / f"{path.stem}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
-        print(f"Wrote {out_path.relative_to(ROOT)} ({len(chunks)} chunks) in {elapsed}s | cache {st['hits']}/{st['total']} | key={doc_key}")
+        print(f"Wrote {out_path.relative_to(ROOT)} ({len(chunks)} chunks) in {elapsed}s | cache {st['hits']}/{st['total']} | invented={invented_names}")
         summary_lines.append(
             f"### `{path.relative_to(ROOT)}` → `{out_path.relative_to(ROOT)}` ({len(chunks)} chunks, {elapsed}s, cache `{st['hits']}/{st['total']}`)"
         )
         if missing_nums:
             summary_lines.append(f"- Missing numbers: `{', '.join(missing_nums)}`")
+        if invented_names:
+            summary_lines.append(f"- Check new capitalized names: `{', '.join(invented_names[:10])}`")
         for c in chunks:
             summary_lines.extend([f"**Chunk {c['index']} ({c['words']} words)**", "```text", c["text"], "```", ""])
 

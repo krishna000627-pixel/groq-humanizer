@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=8.0" />
+  <link rel="stylesheet" href="styles.css?v=9.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,8 +17,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v8.0</span></h1>
-          <p class="brand-sub">Humarin T5-base · BART · auto ~400w chunks + cache</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v9.0</span></h1>
+          <p class="brand-sub">BART → Humarin T5-base · fact-guarded · auto chunks</p>
         </div>
       </div>
 
@@ -48,28 +48,17 @@
     <section class="controls-bar" aria-label="T5-base pipeline settings">
       <div class="controls-grid">
         <div class="control-group">
-          <label for="t5ModelSelect" class="control-label">Model / Chain</label>
-          <select id="t5ModelSelect" class="select-input">
-            <option value="humarin/chatgpt_paraphraser_on_T5_base">Humarin T5-base (best default · 15%)</option>
-            <option value="eugenesiow/bart-paraphrase">BART Paraphrase (alt arch · ~400M)</option>
-            <option value="hybrid:bart+humarin">Hybrid: BART → Humarin T5-base</option>
-            <option value="Vamsi/T5_Paraphrase_Paws">PAWS T5-base (strict facts)</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="passesSelect" class="control-label">Passes</label>
+          <label for="passesSelect" class="control-label">Pipeline passes</label>
           <select id="passesSelect" class="select-input">
-            <option value="1">1x</option>
-            <option value="2" selected>2x (recommended)</option>
-            <option value="3">3x (deepest)</option>
+            <option value="1">1x — BART → Humarin</option>
+            <option value="2" selected>2x — BART → Humarin → Humarin</option>
           </select>
         </div>
 
         <div class="control-group">
           <label for="translateSelect" class="control-label">Round-trip MT</label>
           <select id="translateSelect" class="select-input">
-            <option value="none">Off (T5-base only)</option>
+            <option value="none">Off (Hybrid only)</option>
             <option value="de">EN → DE → EN</option>
             <option value="fr">EN → FR → EN</option>
             <option value="es">EN → ES → EN</option>
@@ -289,6 +278,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=8.0"></script>
+  <script src="app.js?v=9.0"></script>
 </body>
 </html>

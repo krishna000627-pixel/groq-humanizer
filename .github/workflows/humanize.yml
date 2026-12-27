@@ -1,4 +1,4 @@
-name: Humanize with T5-base
+name: Humanize (BART + Humarin)
 
 on:
   push:
@@ -10,25 +10,14 @@ on:
         description: "Path in repo to humanize (e.g. input/draft.txt). Leave empty to process all files in input/."
         required: false
         default: ""
-      model:
-        description: "Paraphraser model or hybrid chain"
-        required: false
-        type: choice
-        default: "humarin/chatgpt_paraphraser_on_T5_base"
-        options:
-          - "humarin/chatgpt_paraphraser_on_T5_base"
-          - "eugenesiow/bart-paraphrase"
-          - "hybrid:bart+humarin"
-          - "Vamsi/T5_Paraphrase_Paws"
       passes:
-        description: "Number of rewrite passes (1, 2, or 3)"
+        description: "1x = BART → Humarin, 2x = BART → Humarin → Humarin"
         required: false
         type: choice
         default: "2"
         options:
           - "1"
           - "2"
-          - "3"
       translate_hops:
         description: "Optional MyMemory round-trip translation after rewriting"
         required: false
@@ -82,14 +71,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache Hugging Face models
+      - name: Cache Hugging Face models (BART + Humarin)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v3
+          key: hf-models-hybrid-bart-humarin-v1
           restore-keys: |
             hf-models-
-            hf-t5-model-
 
       - name: Restore & save exact sentence cache
         uses: actions/cache@v4
@@ -104,10 +92,9 @@ jobs:
           pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
           pip install --no-cache-dir -r scripts/requirements.txt
 
-      - name: Run full-phase humanizer
+      - name: Run BART + Humarin humanizer
         env:
           INPUT_FILE: ${{ inputs.input_file || '' }}
-          MODEL_NAME: ${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}
           PASSES: ${{ inputs.passes || '2' }}
           TRANSLATE_HOPS: ${{ inputs.translate_hops || 'none' }}
           STRENGTH: ${{ inputs.strength || 'balanced' }}

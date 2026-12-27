@@ -38,7 +38,7 @@
     keyDot: $('keyDot'),
     keyBtnLabel: $('keyBtnLabel'),
     themeBtn: $('themeBtn'),
-    t5ModelSelect: $('t5ModelSelect'),
+    t5ModelSelect: null,
     passesSelect: $('passesSelect'),
     translateSelect: $('translateSelect'),
     strengthRange: $('strengthRange'),
@@ -103,7 +103,7 @@
     ghRepo: DEFAULT_REPO,
     ghBranch: DEFAULT_BRANCH,
     keyStorage: 'cookie',
-    model: 'humarin/chatgpt_paraphraser_on_T5_base',
+    model: 'hybrid:bart+humarin',
     passes: '2',
     translatePath: 'none',
     strength: 2,
@@ -720,7 +720,6 @@
           ref: state.ghBranch,
           inputs: {
             input_file: INPUT_PATH,
-            model: state.model,
             passes: state.passes,
             translate_hops: state.translatePath,
             strength: strengthName,
@@ -909,9 +908,10 @@
     if (meta) {
       const parts = [
         `${state.lastChunks.length} chunk${state.lastChunks.length === 1 ? '' : 's'}`,
-        `sentences: ${meta.cacheHits}/${meta.totalSentences} cached`,
+        `cached: ${meta.cacheHits}/${meta.totalSentences}`,
       ];
-      if (meta.missingNumbers?.length) parts.push(`missing: ${meta.missingNumbers.join(',')}`);
+      if (meta.missingNumbers?.length) parts.push(`missing #: ${meta.missingNumbers.join(',')}`);
+      if (meta.inventedNames?.length) parts.push(`check names: ${meta.inventedNames.slice(0, 4).join(', ')}`);
       els.metaSummary.textContent = parts.join(' · ');
     } else {
       els.metaSummary.textContent = cacheKey ? `${state.lastChunks.length} chunks · #${cacheKey}` : 'cache hits: —';
@@ -1082,9 +1082,9 @@
     state.keyStorage = tok.mode;
     state.ghRepo = lsGet(STORAGE.ghRepo, DEFAULT_REPO).trim() || DEFAULT_REPO;
     state.ghBranch = lsGet(STORAGE.ghBranch, DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
-    state.model = lsGet(STORAGE.model, 'humarin/chatgpt_paraphraser_on_T5_base');
+    state.model = 'hybrid:bart+humarin';
     state.passes = lsGet(STORAGE.passes, '2');
-    if (!['1', '2', '3'].includes(state.passes)) state.passes = '2';
+    if (!['1', '2'].includes(state.passes)) state.passes = '2';
     state.translatePath = lsGet(STORAGE.translate, 'none');
     state.strength = Number(lsGet(STORAGE.strength)) || 2;
     if (![1, 2, 3].includes(state.strength)) state.strength = 2;
@@ -1096,11 +1096,6 @@
     const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
 
-    els.t5ModelSelect.value = state.model;
-    if (!els.t5ModelSelect.value) {
-      state.model = 'humarin/chatgpt_paraphraser_on_T5_base';
-      els.t5ModelSelect.value = state.model;
-    }
     els.passesSelect.value = state.passes;
     els.translateSelect.value = state.translatePath;
     els.strengthRange.value = String(state.strength);
@@ -1118,9 +1113,6 @@
       lsSet(STORAGE.theme, next);
     });
 
-    els.t5ModelSelect.addEventListener('change', () => {
-      state.model = els.t5ModelSelect.value; lsSet(STORAGE.model, state.model); refreshKeyPreview();
-    });
     els.passesSelect.addEventListener('change', () => {
       state.passes = els.passesSelect.value; lsSet(STORAGE.passes, state.passes); refreshKeyPreview();
     });

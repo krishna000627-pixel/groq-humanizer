@@ -131,8 +131,8 @@ a:hover { text-decoration: underline; }
 }
 .controls-grid {
   display: grid;
-  grid-template-columns: minmax(210px, 1.4fr) 115px minmax(140px, 0.9fr) minmax(135px, 0.85fr) auto;
-  gap: 12px;
+  grid-template-columns: minmax(220px, 1.3fr) minmax(150px, 1fr) minmax(150px, 0.9fr) auto;
+  gap: 14px;
   align-items: end;
 }
 .control-group { display: flex; flex-direction: column; gap: 5px; }
