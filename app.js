@@ -845,7 +845,7 @@
       .filter(Boolean);
     const parsed = [];
     for (const line of lines) {
-      const match = line.match(/^(?:\[?\d+\]?[.):\-]\s+)(.+)$/);
+      const match = line.match(/^(?:\[\d+\][.):\-]?|\d+[.):\-])\s+(.+)$/);
       if (match) parsed.push(match[1].trim());
     }
     if (parsed.length >= Math.max(1, fallbackSentences.length - 1)) {
