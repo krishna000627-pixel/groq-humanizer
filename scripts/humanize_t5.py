@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Multi-architecture sentence-by-sentence humanizer (T5-base, T5-large, PEGASUS, Hybrid)
-with multi-pass rewriting and exact sentence cache tracking."""
+"""Chunked sentence-by-sentence humanizer (Humarin T5-base, BART-paraphrase, PAWS, Hybrid)
+with auto ~400-word chunking, standalone title stripping, and exact sentence cache tracking."""
 
 from __future__ import annotations
 
@@ -27,8 +27,7 @@ CACHE_DIR = ROOT / ".t5-cache"
 CACHE_FILE = CACHE_DIR / "sentence_cache.json"
 
 HUMARIN_ID = "humarin/chatgpt_paraphraser_on_T5_base"
-T5_LARGE_ID = "ramsrigouthamg/t5-large-paraphraser-diverse-high-quality"
-PEGASUS_ID = "tuner007/pegasus_paraphrase"
+BART_ID = "eugenesiow/bart-paraphrase"
 PAWS_ID = "Vamsi/T5_Paraphrase_Paws"
 
 MODEL_SPEC = os.environ.get("MODEL_NAME", HUMARIN_ID).strip()
@@ -38,6 +37,7 @@ TRANSLATE_HOPS = os.environ.get("TRANSLATE_HOPS", "none").strip().lower()
 STRENGTH = os.environ.get("STRENGTH", "balanced").strip().lower()
 STRIP_HEADINGS = os.environ.get("STRIP_HEADINGS", "true").strip().lower() != "false"
 BYPASS_CACHE = os.environ.get("BYPASS_CACHE", "false").strip().lower() == "true"
+CHUNK_TARGET_WORDS = 380
 
 ABBREV_RE = re.compile(
     r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|vs|etc|e\.g|i\.e|U\.S|U\.K|No|Inc|Ltd|St)\.$",
@@ -73,23 +73,33 @@ POLISH_REPLACEMENTS = [
 
 
 def resolve_pass_chain(model_spec: str, passes: int) -> list[str]:
-    """Return the exact sequence of Hugging Face model IDs to run."""
     spec = model_spec.strip()
-    if spec == "hybrid:pegasus+humarin":
-        chain = [PEGASUS_ID, HUMARIN_ID]
+    if spec == "hybrid:bart+humarin":
+        chain = [BART_ID, HUMARIN_ID]
         if passes >= 3:
             chain.append(HUMARIN_ID)
-        return chain
-    if spec == "hybrid:pegasus+t5-large":
-        chain = [PEGASUS_ID, T5_LARGE_ID]
-        if passes >= 3:
-            chain.append(T5_LARGE_ID)
         return chain
     return [spec] * passes
 
 
-def is_pegasus(model_id: str) -> bool:
-    return "pegasus" in model_id.lower()
+def is_bart(model_id: str) -> bool:
+    return "bart" in model_id.lower()
+
+
+def is_standalone_title(line: str, idx: int) -> bool:
+    """Detect plain standalone essay titles/subheadings without ## markers."""
+    s = line.strip()
+    if not s or s.endswith((".", "!", "?", ";", ",")):
+        return False
+    words = s.split()
+    if len(words) < 2 or len(words) > 22:
+        return False
+    # Likely a title if it is short with no terminal punctuation
+    if idx == 0 or len(words) <= 9:
+        return True
+    if ":" in s and len(words) <= 18:
+        return True
+    return False
 
 
 def sha_key(*parts: str) -> str:
@@ -121,7 +131,6 @@ def save_cache(cache: dict[str, str]) -> None:
 
 
 def split_long_sentence(sentence: str, max_words: int = 40) -> list[str]:
-    """Sub-split long sentences to prevent T5 loops and PEGASUS 60-token truncation."""
     words = sentence.split()
     if len(words) <= max_words:
         return [sentence]
@@ -170,14 +179,15 @@ def split_sentences(paragraph: str, max_words: int = 40) -> list[str]:
 
 def parse_paragraphs(text: str, max_words: int = 40) -> list[list[str]]:
     blocks: list[str] = []
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
+    raw_lines = [l.strip() for l in text.splitlines() if l.strip()]
+    for idx, line in enumerate(raw_lines):
         if MD_HEADING_RE.match(line):
             if STRIP_HEADINGS:
                 continue
             blocks.append(line)
+            continue
+        if STRIP_HEADINGS and is_standalone_title(line, idx):
+            print(f"  Stripped standalone title: {line}")
             continue
         blocks.append(line)
 
@@ -190,6 +200,52 @@ def parse_paragraphs(text: str, max_words: int = 40) -> list[list[str]]:
         if sents:
             paragraphs.append(sents)
     return paragraphs
+
+
+def build_chunks(paragraphs: list[str], target_words: int = CHUNK_TARGET_WORDS) -> list[dict]:
+    """Group paragraphs cleanly into ~380-word chunks (never splitting mid-sentence)."""
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    cur_words = 0
+
+    for para in paragraphs:
+        p = para.strip()
+        if not p:
+            continue
+        pw = len(p.split())
+        if pw > target_words * 1.25:
+            # Split single giant paragraph cleanly on sentence boundaries
+            for s in split_sentences(p, 999):
+                sw = len(s.split())
+                if current and cur_words + sw > target_words:
+                    chunks.append([" ".join(current)])
+                    current = [s]
+                    cur_words = sw
+                else:
+                    current.append(s)
+                    cur_words += sw
+            if current:
+                chunks.append([" ".join(current)])
+                current = []
+                cur_words = 0
+            continue
+
+        if current and cur_words + pw > target_words:
+            chunks.append(current)
+            current = [p]
+            cur_words = pw
+        else:
+            current.append(p)
+            cur_words += pw
+
+    if current:
+        chunks.append(current)
+
+    result: list[dict] = []
+    for i, paras in enumerate(chunks, 1):
+        txt = "\n\n".join(paras).strip()
+        result.append({"index": i, "words": len(txt.split()), "text": txt})
+    return result
 
 
 def word_list(s: str) -> list[str]:
@@ -279,9 +335,9 @@ def polish_text(text: str) -> str:
 
 def format_prompt(model_id: str, sentence: str) -> str:
     ml = model_id.lower()
-    if "pegasus" in ml:
+    if "bart" in ml:
         return sentence
-    if "paws" in ml or "ramsrigouthamg" in ml:
+    if "paws" in ml:
         return f"paraphrase: {sentence} </s>"
     return f"paraphrase: {sentence}"
 
@@ -295,10 +351,9 @@ def paraphrase_sentence(
     if MD_HEADING_RE.match(sentence) or len(sentence.split()) < 4:
         return sentence
 
-    peg = is_pegasus(model_id)
     prompt = format_prompt(model_id, sentence)
-    max_in = 60 if peg else min(384, max(128, int(len(sentence.split()) * 3)))
-    max_new = 60 if peg else min(320, max(64, int(len(sentence.split()) * 2.2)))
+    max_in = min(384, max(128, int(len(sentence.split()) * 3)))
+    max_new = min(320, max(64, int(len(sentence.split()) * 2.2)))
 
     inputs = tokenizer(
         prompt,
@@ -319,9 +374,9 @@ def paraphrase_sentence(
     elif STRENGTH == "deep":
         gen_kwargs = dict(
             do_sample=True,
-            top_p=0.92,
-            top_k=45,
-            temperature=0.85,
+            top_p=0.9,
+            top_k=40,
+            temperature=0.82,
             num_return_sequences=6,
             no_repeat_ngram_size=2,
             repetition_penalty=1.15,
@@ -355,7 +410,7 @@ def paraphrase_sentence(
 def translate_chunk_mymemory(text: str, src: str, dst: str) -> str:
     params = urllib.parse.urlencode({"q": text, "langpair": f"{src}|{dst}"})
     url = f"https://api.mymemory.translated.net/get?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": "humanize-pipeline/3.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "humanize-pipeline/4.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if data.get("quotaFinished"):
@@ -422,7 +477,6 @@ def main() -> None:
     print(f"Chain: {' -> '.join(pass_chain)} | strength={STRENGTH} | mt={TRANSLATE_HOPS} | bypass={BYPASS_CACHE}")
     print(f"Loaded sentence cache: {len(cache)} entries")
 
-    # Pre-load each file's text so each model only needs to be loaded ONCE across passes
     texts: dict[Path, str] = {p: p.read_text(encoding="utf-8") for p in files}
     working: dict[Path, str] = dict(texts)
     stats: dict[Path, dict[str, int]] = {
@@ -454,18 +508,17 @@ def main() -> None:
         return tokenizer, model
 
     for pass_idx, model_id in enumerate(pass_chain, 1):
-        max_w = 28 if is_pegasus(model_id) else 40
-        print(f"\n=== Pass {pass_idx}/{len(pass_chain)}: {model_id} (max_words={max_w}) ===")
+        print(f"\n=== Pass {pass_idx}/{len(pass_chain)}: {model_id} ===")
 
         for path in files:
-            paragraphs = parse_paragraphs(working[path], max_w)
+            paragraphs = parse_paragraphs(working[path], 40)
             total_sents = sum(len(p) for p in paragraphs)
             stats[path]["total"] += total_sents
             print(f"Processing {path.relative_to(ROOT)}: {len(paragraphs)} paragraphs, {total_sents} sentences")
 
             out_paragraphs: list[str] = []
             done = 0
-            for p_idx, sents in enumerate(paragraphs, 1):
+            for sents in paragraphs:
                 rewritten_sents: list[str] = []
                 for s in sents:
                     done += 1
@@ -484,7 +537,6 @@ def main() -> None:
                 out_paragraphs.append(" ".join(rewritten_sents))
 
             working[path] = "\n\n".join(polish_text(p) for p in out_paragraphs if p.strip()).strip()
-            # Persist sentence cache incrementally after each file/pass
             save_cache(cache)
 
     summary_lines: list[str] = [
@@ -507,6 +559,9 @@ def main() -> None:
                 mt_ok = False
                 print(f"WARNING: Back-translation skipped ({exc})", file=sys.stderr)
                 summary_lines.append(f"> Note: Back-translation skipped for `{path.name}` ({exc}).")
+
+        out_paras = [p.strip() for p in result.split("\n\n") if p.strip()]
+        chunks = build_chunks(out_paras, CHUNK_TARGET_WORDS)
 
         orig_nums = set(NUMBER_RE.findall(raw))
         missing_nums = sorted(n for n in orig_nums if n not in result)
@@ -532,17 +587,19 @@ def main() -> None:
             "cacheStoreSize": len(cache),
             "missingNumbers": missing_nums,
             "elapsedSeconds": elapsed,
+            "chunks": chunks,
             "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         (OUTPUT_DIR / f"{path.stem}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
-        print(f"Wrote {out_path.relative_to(ROOT)} in {elapsed}s | cache {st['hits']}/{st['total']} | key={doc_key}")
+        print(f"Wrote {out_path.relative_to(ROOT)} ({len(chunks)} chunks) in {elapsed}s | cache {st['hits']}/{st['total']} | key={doc_key}")
         summary_lines.append(
-            f"### `{path.relative_to(ROOT)}` → `{out_path.relative_to(ROOT)}` ({elapsed}s, cache `{st['hits']}/{st['total']}`, key `{doc_key}`)"
+            f"### `{path.relative_to(ROOT)}` → `{out_path.relative_to(ROOT)}` ({len(chunks)} chunks, {elapsed}s, cache `{st['hits']}/{st['total']}`)"
         )
         if missing_nums:
             summary_lines.append(f"- Missing numbers: `{', '.join(missing_nums)}`")
-        summary_lines.extend(["", "```text", result, "```", ""])
+        for c in chunks:
+            summary_lines.extend([f"**Chunk {c['index']} ({c['words']} words)**", "```text", c["text"], "```", ""])
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:

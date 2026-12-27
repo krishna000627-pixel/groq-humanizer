@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=7.0" />
+  <link rel="stylesheet" href="styles.css?v=8.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,8 +17,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v7.0</span></h1>
-          <p class="brand-sub">T5-base · T5-large · PEGASUS · Hybrid + cache store</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v8.0</span></h1>
+          <p class="brand-sub">Humarin T5-base · BART · auto ~400w chunks + cache</p>
         </div>
       </div>
 
@@ -50,11 +50,9 @@
         <div class="control-group">
           <label for="t5ModelSelect" class="control-label">Model / Chain</label>
           <select id="t5ModelSelect" class="select-input">
-            <option value="humarin/chatgpt_paraphraser_on_T5_base">Humarin T5-base (fast default)</option>
-            <option value="ramsrigouthamg/t5-large-paraphraser-diverse-high-quality">T5-large Diverse (3× larger)</option>
-            <option value="tuner007/pegasus_paraphrase">PEGASUS Paraphrase (alt arch)</option>
-            <option value="hybrid:pegasus+humarin">Hybrid: PEGASUS → Humarin T5-base</option>
-            <option value="hybrid:pegasus+t5-large">Hybrid: PEGASUS → T5-large</option>
+            <option value="humarin/chatgpt_paraphraser_on_T5_base">Humarin T5-base (best default · 15%)</option>
+            <option value="eugenesiow/bart-paraphrase">BART Paraphrase (alt arch · ~400M)</option>
+            <option value="hybrid:bart+humarin">Hybrid: BART → Humarin T5-base</option>
             <option value="Vamsi/T5_Paraphrase_Paws">PAWS T5-base (strict facts)</option>
           </select>
         </div>
@@ -151,6 +149,7 @@
           <div class="pane-actions">
             <div class="mini-tabs" role="tablist" aria-label="Output view">
               <button type="button" class="mini-tab active" data-view="clean" role="tab" aria-selected="true">Clean</button>
+              <button type="button" class="mini-tab" data-view="chunks" role="tab" aria-selected="false">Chunks</button>
               <button type="button" class="mini-tab" data-view="diff" role="tab" aria-selected="false">Diff</button>
             </div>
             <button type="button" id="copyBtn" class="btn btn-ghost btn-sm" disabled>Copy</button>
@@ -192,6 +191,7 @@
           </div>
 
           <div id="outputText" class="output-content hidden" contenteditable="true" spellcheck="true" aria-label="Humanized text (editable)"></div>
+          <div id="chunksView" class="chunks-view hidden"></div>
           <div id="diffView" class="output-content hidden"></div>
         </div>
 
@@ -289,6 +289,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=7.0"></script>
+  <script src="app.js?v=8.0"></script>
 </body>
 </html>

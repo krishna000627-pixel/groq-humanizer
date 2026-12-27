@@ -70,6 +70,7 @@
     pipelineFill: $('pipelineFill'),
     pipelineSteps: $('pipelineSteps'),
     outputText: $('outputText'),
+    chunksView: $('chunksView'),
     diffView: $('diffView'),
     metaSummary: $('metaSummary'),
     genTime: $('genTime'),
@@ -111,6 +112,7 @@
     view: 'clean',
     lastInput: '',
     lastOutput: '',
+    lastChunks: [],
     activeRunId: null,
     controller: null,
     timerInterval: null,
@@ -808,8 +810,86 @@
     }
   }
 
+  function splitTextIntoChunks(text, targetWords = 380) {
+    const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const chunks = [];
+    let cur = [];
+    let curW = 0;
+
+    for (const para of paras) {
+      const pw = countWords(para);
+      if (pw > targetWords * 1.25) {
+        const sents = para.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) || [para];
+        for (const s of sents) {
+          const sw = countWords(s);
+          if (cur.length && curW + sw > targetWords) {
+            const joined = cur.join(' ');
+            chunks.push({ index: chunks.length + 1, words: countWords(joined), text: joined });
+            cur = [s]; curW = sw;
+          } else {
+            cur.push(s); curW += sw;
+          }
+        }
+        if (cur.length) {
+          const joined = cur.join(' ');
+          chunks.push({ index: chunks.length + 1, words: countWords(joined), text: joined });
+          cur = []; curW = 0;
+        }
+        continue;
+      }
+      if (cur.length && curW + pw > targetWords) {
+        const joined = cur.join('\n\n');
+        chunks.push({ index: chunks.length + 1, words: countWords(joined), text: joined });
+        cur = [para]; curW = pw;
+      } else {
+        cur.push(para); curW += pw;
+      }
+    }
+    if (cur.length) {
+      const joined = cur.join('\n\n');
+      chunks.push({ index: chunks.length + 1, words: countWords(joined), text: joined });
+    }
+    return chunks;
+  }
+
+  function renderChunks() {
+    els.chunksView.innerHTML = '';
+    const chunks = state.lastChunks?.length ? state.lastChunks : splitTextIntoChunks(state.lastOutput, 380);
+    if (!chunks.length) return;
+    for (const c of chunks) {
+      const card = document.createElement('div');
+      card.className = 'chunk-card';
+      const head = document.createElement('div');
+      head.className = 'chunk-head';
+      const title = document.createElement('span');
+      title.className = 'chunk-title';
+      title.textContent = `Chunk ${c.index} · ${c.words} words`;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-outline btn-sm';
+      copyBtn.textContent = `Copy #${c.index}`;
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(c.text);
+          showToast(`Copied Chunk ${c.index}`);
+        } catch {
+          showAlert('Clipboard blocked. Select and copy manually.', 'info');
+        }
+      });
+      head.append(title, copyBtn);
+      const body = document.createElement('div');
+      body.className = 'chunk-body';
+      body.textContent = c.text;
+      card.append(head, body);
+      els.chunksView.appendChild(card);
+    }
+  }
+
   function showResult(text, { fromCache, cacheKey, meta, elapsedText }) {
     state.lastOutput = text;
+    state.lastChunks = Array.isArray(meta?.chunks) && meta.chunks.length
+      ? meta.chunks
+      : splitTextIntoChunks(text, 380);
     els.outputPlaceholder.classList.add('hidden');
     els.outputText.textContent = text;
     els.copyBtn.disabled = false;
@@ -827,11 +907,14 @@
     }
 
     if (meta) {
-      const parts = [`sentences: ${meta.cacheHits}/${meta.totalSentences} cached`, `store: ${meta.cacheStoreSize}`];
+      const parts = [
+        `${state.lastChunks.length} chunk${state.lastChunks.length === 1 ? '' : 's'}`,
+        `sentences: ${meta.cacheHits}/${meta.totalSentences} cached`,
+      ];
       if (meta.missingNumbers?.length) parts.push(`missing: ${meta.missingNumbers.join(',')}`);
       els.metaSummary.textContent = parts.join(' · ');
     } else {
-      els.metaSummary.textContent = cacheKey ? `cache key: #${cacheKey}` : 'cache hits: —';
+      els.metaSummary.textContent = cacheKey ? `${state.lastChunks.length} chunks · #${cacheKey}` : 'cache hits: —';
     }
     els.genTime.textContent = elapsedText || '';
 
@@ -849,8 +932,11 @@
   function clearOutput() {
     stopTimer();
     state.lastOutput = '';
+    state.lastChunks = [];
     els.outputText.textContent = '';
     els.outputText.classList.add('hidden');
+    els.chunksView.innerHTML = '';
+    els.chunksView.classList.add('hidden');
     els.diffView.classList.add('hidden');
     els.pipelineCard.classList.add('hidden');
     els.outputPlaceholder.classList.remove('hidden');
@@ -868,12 +954,16 @@
 
   function renderView() {
     if (!state.lastOutput) return;
+    els.outputText.classList.add('hidden');
+    els.chunksView.classList.add('hidden');
+    els.diffView.classList.add('hidden');
     if (state.view === 'diff') {
-      els.outputText.classList.add('hidden');
       els.diffView.classList.remove('hidden');
       renderDiff(state.lastInput || els.inputText.value.trim(), state.lastOutput);
+    } else if (state.view === 'chunks') {
+      els.chunksView.classList.remove('hidden');
+      renderChunks();
     } else {
-      els.diffView.classList.add('hidden');
       els.outputText.classList.remove('hidden');
     }
   }
@@ -1054,7 +1144,11 @@
     els.inputText.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); runHumanize(false); }
     });
-    els.outputText.addEventListener('input', () => { state.lastOutput = els.outputText.textContent || ''; updateOutputStats(); });
+    els.outputText.addEventListener('input', () => {
+      state.lastOutput = els.outputText.textContent || '';
+      state.lastChunks = [];
+      updateOutputStats();
+    });
 
     els.pasteBtn.addEventListener('click', async () => {
       try {

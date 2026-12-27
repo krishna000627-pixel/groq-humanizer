@@ -212,6 +212,44 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
 .output-wrap { overflow-y: auto; }
 .output-content { white-space: pre-wrap; word-break: break-word; outline: none; }
 
+.chunks-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chunk-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chunk-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+.chunk-body {
+  font-size: 0.92rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
 .diff-add { background: var(--success-soft); color: var(--success); border-radius: 3px; padding: 0 2px; }
 .diff-del { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
 

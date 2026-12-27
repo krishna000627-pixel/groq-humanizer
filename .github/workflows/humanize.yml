@@ -17,10 +17,8 @@ on:
         default: "humarin/chatgpt_paraphraser_on_T5_base"
         options:
           - "humarin/chatgpt_paraphraser_on_T5_base"
-          - "ramsrigouthamg/t5-large-paraphraser-diverse-high-quality"
-          - "tuner007/pegasus_paraphrase"
-          - "hybrid:pegasus+humarin"
-          - "hybrid:pegasus+t5-large"
+          - "eugenesiow/bart-paraphrase"
+          - "hybrid:bart+humarin"
           - "Vamsi/T5_Paraphrase_Paws"
       passes:
         description: "Number of rewrite passes (1, 2, or 3)"
@@ -53,7 +51,7 @@ on:
           - "balanced"
           - "deep"
       strip_headings:
-        description: "Remove markdown headings (like ## The Path Forward)"
+        description: "Remove markdown headings and standalone titles"
         required: false
         type: boolean
         default: true
@@ -73,7 +71,7 @@ concurrency:
 jobs:
   humanize:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -88,7 +86,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v2
+          key: hf-models-${{ inputs.model || 'humarin/chatgpt_paraphraser_on_T5_base' }}-v3
           restore-keys: |
             hf-models-
             hf-t5-model-
