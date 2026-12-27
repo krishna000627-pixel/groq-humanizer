@@ -23,6 +23,7 @@
     useCache: 'humanizer_use_cache',
     theme: 'humanizer_theme',
     cache: 'humanizer_exact_cache_v1',
+    activeRun: 'humanizer_active_run_v1',
   };
 
   const STRENGTH_MAP = { 1: 'light', 2: 'balanced', 3: 'deep' };
@@ -271,7 +272,8 @@
       kSpan.className = 'cache-key';
       kSpan.textContent = `#${key}`;
       const infoSpan = document.createElement('span');
-      infoSpan.textContent = `${item.strength} · MT:${item.translatePath} · ${item.date || ''}`;
+      const runTag = item.runNumber ? ` · run #${item.runNumber}` : '';
+      infoSpan.textContent = `${item.strength} · MT:${item.translatePath}${runTag} · ${item.date || ''}`;
       meta.append(kSpan, infoSpan);
 
       const preview = document.createElement('div');
@@ -381,12 +383,35 @@
     return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   }
 
-  function startTimer(startTime) {
+  // ---------- Active Workflow Persistence ----------
+
+  function loadActiveRun() {
+    try {
+      const raw = lsGet(STORAGE.activeRun, '');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveActiveRun(runInfo) {
+    lsSet(STORAGE.activeRun, JSON.stringify(runInfo));
+  }
+
+  function clearActiveRun() {
+    lsRemove(STORAGE.activeRun);
+    state.activeRunId = null;
+  }
+
+  function startTimer(startedAtMs) {
     stopTimer();
-    els.pipelineTimer.textContent = '0:00';
-    state.timerInterval = setInterval(() => {
-      els.pipelineTimer.textContent = formatTimer((performance.now() - startTime) / 1000);
-    }, 500);
+    const tick = () => {
+      els.pipelineTimer.textContent = formatTimer(Math.max(0, (Date.now() - startedAtMs) / 1000));
+    };
+    tick();
+    state.timerInterval = setInterval(tick, 500);
   }
 
   function stopTimer(finalSec) {
@@ -394,14 +419,14 @@
       clearInterval(state.timerInterval);
       state.timerInterval = null;
     }
-    if (typeof finalSec === 'number') els.pipelineTimer.textContent = formatTimer(finalSec);
+    if (typeof finalSec === 'number') els.pipelineTimer.textContent = formatTimer(Math.max(0, finalSec));
   }
 
-  function resetPipeline() {
+  function resetPipeline(title = 'Running full-phase pipeline…', sub = 'Checking cache') {
     els.pipelineCard.classList.remove('hidden', 'collapsed');
     els.pipelineIcon.className = 'pipeline-icon';
-    els.pipelineTitle.textContent = 'Running full-phase pipeline…';
-    els.pipelineSub.textContent = 'Checking cache';
+    els.pipelineTitle.textContent = title;
+    els.pipelineSub.textContent = sub;
     els.pipelineFill.style.width = '8%';
     els.pipelineToggleBtn.classList.add('hidden');
     els.actionRunLink.classList.add('hidden');
@@ -416,6 +441,206 @@
     }
     if (sub) els.pipelineSub.textContent = sub;
     if (typeof pct === 'number') els.pipelineFill.style.width = `${pct}%`;
+  }
+
+  async function findDispatchedRun(dispatchTime, signal) {
+    for (let i = 0; i < 15; i++) {
+      const rRes = await ghFetch(`/repos/${state.ghRepo}/actions/workflows/${WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=10&t=${Date.now()}`, { signal });
+      if (rRes.ok) {
+        const rData = await rRes.json();
+        const found = (rData.workflow_runs || []).find((r) => new Date(r.created_at).getTime() >= dispatchTime);
+        if (found) return found;
+      }
+      await sleepAbortable(2500, signal);
+    }
+    return null;
+  }
+
+  async function checkRunOnce(activeRun, signal) {
+    const sRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${activeRun.runId}?t=${Date.now()}`, { signal });
+    if (!sRes.ok) return { done: false, retry: true };
+    const sData = await sRes.json();
+    if (sData.html_url) {
+      els.actionRunLink.href = sData.html_url;
+      els.actionRunLink.classList.remove('hidden');
+    }
+
+    if (sData.status === 'completed') {
+      if (sData.conclusion !== 'success') {
+        return { done: true, ok: false, conclusion: sData.conclusion || 'failed', runUrl: sData.html_url };
+      }
+      return { done: true, ok: true, runUrl: sData.html_url };
+    }
+
+    els.pipelineTitle.textContent = sData.status === 'queued'
+      ? `Queued — run #${activeRun.runNumber}`
+      : `Running — run #${activeRun.runNumber}`;
+
+    const jRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${activeRun.runId}/jobs?t=${Date.now()}`, { signal });
+    if (jRes.ok) {
+      const jData = await jRes.json();
+      const activeStep = (jData.jobs?.[0]?.steps || []).find((s) => s.status === 'in_progress');
+      if (activeStep) {
+        const name = activeStep.name.toLowerCase();
+        if (name.includes('run full-phase')) {
+          setStep(4, 'active', 'Running T5-base + sentence cache…', 74);
+        } else if (name.includes('commit')) {
+          setStep(4, 'done', 'T5-base finished', 86);
+          setStep(5, 'active', 'Committing output & metadata…', 92);
+        } else {
+          setStep(4, 'active', `${activeStep.name}…`, 58);
+        }
+      }
+    }
+    return { done: false };
+  }
+
+  async function finalizeCompletedRun(activeRun, signal) {
+    setStep(4, 'done', 'T5-base completed', 88);
+    setStep(5, 'active', 'Fetching output & cache report…', 94);
+
+    const [outFile, metaFile] = await Promise.all([
+      ghGetFile(OUTPUT_PATH, signal),
+      ghGetFile(META_PATH, signal).catch(() => null),
+    ]);
+    if (!outFile?.content?.trim()) throw new Error('Output file is empty or missing.');
+    const output = outFile.content.trim();
+    let meta = null;
+    if (metaFile?.content) {
+      try { meta = JSON.parse(metaFile.content); } catch { /* ignore */ }
+    }
+
+    const saveKey = activeRun.exactKey || meta?.cacheKey || `run-${activeRun.runNumber}`;
+    state.cache[saveKey] = {
+      input: activeRun.input || state.lastInput,
+      output,
+      model: activeRun.model || state.model,
+      strength: activeRun.strength || STRENGTH_MAP[state.strength] || 'balanced',
+      translatePath: activeRun.translatePath || state.translatePath,
+      stripHeadings: activeRun.stripHeadings !== false,
+      runId: activeRun.runId,
+      runNumber: activeRun.runNumber,
+      runUrl: activeRun.runUrl,
+      meta,
+      ts: Date.now(),
+      date: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    };
+    saveCacheStore();
+    refreshKeyPreview();
+
+    const elapsedSec = Math.max(0, (Date.now() - activeRun.startedAt) / 1000);
+    stopTimer(elapsedSec);
+    setStep(5, 'done', meta ? `Saved (${meta.cacheHits}/${meta.totalSentences} sentence cache hits)` : 'Saved to cache store', 98);
+    setStep(6, 'done', 'Ready', 100);
+    els.pipelineIcon.className = 'pipeline-icon done';
+    els.pipelineTitle.textContent = activeRun.runNumber ? `Ready — run #${activeRun.runNumber}` : 'Ready';
+    els.pipelineSub.textContent = `Cached as #${saveKey}`;
+    els.pipelineToggleBtn.classList.remove('hidden');
+
+    clearActiveRun();
+    showResult(output, {
+      fromCache: false,
+      cacheKey: saveKey,
+      meta,
+      elapsedText: `${elapsedSec.toFixed(0)}s`,
+    });
+  }
+
+  async function pollAndCompleteRun(activeRun, signal) {
+    state.activeRunId = activeRun.runId;
+    if (activeRun.runUrl) {
+      els.actionRunLink.href = activeRun.runUrl;
+      els.actionRunLink.classList.remove('hidden');
+    }
+    setStep(1, 'done', 'Cache checked', 18);
+    setStep(2, 'done', 'Input saved to repo', 30);
+    setStep(3, 'done', `Run #${activeRun.runNumber} active`, 46);
+    setStep(4, 'active', 'Checking live status…', 54);
+
+    // Check immediately first (crucial when resuming after reopening/tab switch!)
+    for (let poll = 0; poll < 180; poll++) {
+      const status = await checkRunOnce(activeRun, signal);
+      if (status.done) {
+        if (!status.ok) {
+          clearActiveRun();
+          throw new Error(`Action #${activeRun.runNumber} ended with "${status.conclusion}". Check Logs ↗.`);
+        }
+        await finalizeCompletedRun(activeRun, signal);
+        return;
+      }
+      await sleepAbortable(4000, signal);
+    }
+    throw new Error(`Still waiting on run #${activeRun.runNumber}. Reopen anytime or tap "Fetch latest output".`);
+  }
+
+  async function resumeActiveRunIfAny() {
+    const saved = loadActiveRun();
+    if (!saved || !state.ghToken) return;
+    if (state.controller) return; // already actively polling
+
+    // Restore original input if box is empty
+    if (saved.input && !els.inputText.value.trim()) {
+      els.inputText.value = saved.input;
+      state.lastInput = saved.input;
+      refreshKeyPreview();
+    } else if (saved.input) {
+      state.lastInput = saved.input;
+    }
+
+    state.controller = new AbortController();
+    const signal = state.controller.signal;
+    setBusy(true);
+    els.outputPlaceholder.classList.add('hidden');
+    els.outputText.classList.add('hidden');
+    els.diffView.classList.add('hidden');
+    resetPipeline(
+      saved.runNumber ? `Resuming run #${saved.runNumber}…` : 'Resuming last run…',
+      'Checking GitHub Actions status',
+    );
+    startTimer(saved.startedAt || Date.now());
+
+    try {
+      let activeRun = saved;
+      if (!activeRun.runId && activeRun.dispatchTime) {
+        setStep(1, 'done', 'Recovered queued run', 18);
+        setStep(2, 'done', 'Input saved to repo', 30);
+        setStep(3, 'active', 'Looking up workflow run number…', 38);
+        const found = await findDispatchedRun(activeRun.dispatchTime, signal);
+        if (!found) {
+          clearActiveRun();
+          stopTimer();
+          els.pipelineCard.classList.add('hidden');
+          showAlert('Could not find the previous queued run. Tap "Fetch latest output" if it finished.', 'info');
+          return;
+        }
+        activeRun = {
+          ...activeRun,
+          runId: found.id,
+          runNumber: found.run_number,
+          runUrl: found.html_url,
+          startedAt: activeRun.startedAt || new Date(found.created_at).getTime(),
+        };
+        saveActiveRun(activeRun);
+      }
+
+      await pollAndCompleteRun(activeRun, signal);
+    } catch (err) {
+      stopTimer();
+      if (err.name === 'AbortError') {
+        els.pipelineIcon.className = 'pipeline-icon stopped';
+        els.pipelineTitle.textContent = 'Stopped';
+        els.pipelineSub.textContent = 'Cancelled';
+        showToast('Stopped');
+      } else {
+        els.pipelineIcon.className = 'pipeline-icon stopped';
+        els.pipelineTitle.textContent = 'Run failed';
+        els.pipelineSub.textContent = err.message || 'Check Logs ↗';
+        showAlert(err.message || 'Could not resume run.', 'error');
+      }
+    } finally {
+      setBusy(false);
+      state.controller = null;
+    }
   }
 
   async function runHumanize(bypassCache) {
@@ -465,15 +690,15 @@
     els.genTime.textContent = '';
     resetPipeline();
 
-    const startTime = performance.now();
-    startTimer(startTime);
+    const startedAt = Date.now();
+    startTimer(startedAt);
 
     try {
       setStep(1, 'done', bypassCache ? 'Bypassing cache for fresh run' : `Miss (#${exactKey}) — queuing run`, 12);
 
       // Step 2: Upload input/web-job.txt with [skip ci]
       setStep(2, 'active', `Uploading ${countWords(input)} words…`, 22);
-      await ghPutFile(INPUT_PATH, `${input}\n`, `chore: queue web-job [skip ci]`, signal);
+      await ghPutFile(INPUT_PATH, `${input}\n`, 'chore: queue web-job [skip ci]', signal);
       setStep(2, 'done', 'Input saved to repo', 30);
 
       // Step 3: Trigger workflow_dispatch
@@ -497,101 +722,34 @@
       });
       if (!disp.ok) throw new Error(await readError(disp));
 
-      let run = null;
-      for (let i = 0; i < 15; i++) {
-        await sleepAbortable(2500, signal);
-        const rRes = await ghFetch(`/repos/${state.ghRepo}/actions/workflows/${WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=8`, { signal });
-        if (!rRes.ok) continue;
-        const rData = await rRes.json();
-        run = (rData.workflow_runs || []).find((r) => new Date(r.created_at).getTime() >= dispatchTime);
-        if (run) break;
-      }
-      if (!run) throw new Error('Run started but ID not visible yet. Click "Fetch latest output" shortly.');
-
-      state.activeRunId = run.id;
-      els.actionRunLink.href = run.html_url;
-      els.actionRunLink.classList.remove('hidden');
-      setStep(3, 'done', `Run #${run.run_number} active`, 46);
-      setStep(4, 'active', 'Waiting for GitHub CPU runner…', 54);
-
-      // Step 4: Poll run & step names
-      let completed = false;
-      for (let poll = 0; poll < 180; poll++) {
-        await sleepAbortable(4000, signal);
-        const sRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${run.id}?t=${Date.now()}`, { signal });
-        if (!sRes.ok) continue;
-        const sData = await sRes.json();
-        if (sData.status === 'completed') {
-          completed = true;
-          if (sData.conclusion !== 'success') {
-            state.activeRunId = null;
-            throw new Error(`Action ended with "${sData.conclusion}". Check Logs ↗.`);
-          }
-          break;
-        }
-        const jRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${run.id}/jobs?t=${Date.now()}`, { signal });
-        if (jRes.ok) {
-          const jData = await jRes.json();
-          const active = (jData.jobs?.[0]?.steps || []).find((s) => s.status === 'in_progress');
-          if (active) {
-            const name = active.name.toLowerCase();
-            if (name.includes('run full-phase')) setStep(4, 'active', 'Running T5-base + sentence cache…', 74);
-            else if (name.includes('commit')) {
-              setStep(4, 'done', 'T5-base finished', 86);
-              setStep(5, 'active', 'Committing output & metadata…', 92);
-            } else {
-              setStep(4, 'active', `${active.name}…`, 58);
-            }
-          }
-        }
-      }
-      state.activeRunId = null;
-      if (!completed) throw new Error('Timed out polling run. Use "Fetch latest output" once complete.');
-
-      setStep(4, 'done', 'T5-base completed', 88);
-      setStep(5, 'active', 'Fetching output & cache report…', 94);
-
-      const [outFile, metaFile] = await Promise.all([
-        ghGetFile(OUTPUT_PATH, signal),
-        ghGetFile(META_PATH, signal).catch(() => null),
-      ]);
-      if (!outFile?.content?.trim()) throw new Error('Output file is empty or missing.');
-      const output = outFile.content.trim();
-      let meta = null;
-      if (metaFile?.content) {
-        try { meta = JSON.parse(metaFile.content); } catch { /* ignore */ }
-      }
-
-      // Save to exact browser Cache Store
-      state.cache[exactKey] = {
+      // Persist pending marker immediately in case tab/app closes before runId returns
+      const pendingInfo = {
+        runId: null,
+        runNumber: null,
+        runUrl: null,
+        dispatchTime,
+        startedAt,
+        exactKey,
         input,
-        output,
         model: state.model,
         strength: strengthName,
         translatePath: state.translatePath,
         stripHeadings: state.stripHeadings,
-        meta,
-        ts: Date.now(),
-        date: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
       };
-      saveCacheStore();
-      refreshKeyPreview();
+      saveActiveRun(pendingInfo);
 
-      const elapsedSec = (performance.now() - startTime) / 1000;
-      stopTimer(elapsedSec);
-      setStep(5, 'done', meta ? `Saved (${meta.cacheHits}/${meta.totalSentences} sentence cache hits)` : 'Saved to cache store', 98);
-      setStep(6, 'done', 'Ready', 100);
-      els.pipelineIcon.className = 'pipeline-icon done';
-      els.pipelineTitle.textContent = 'Ready';
-      els.pipelineSub.textContent = `Cached as #${exactKey}`;
-      els.pipelineToggleBtn.classList.remove('hidden');
+      const run = await findDispatchedRun(dispatchTime, signal);
+      if (!run) throw new Error('Run started but ID not visible yet. Reopen or click "Fetch latest output" shortly.');
 
-      showResult(output, {
-        fromCache: false,
-        cacheKey: exactKey,
-        meta,
-        elapsedText: `${elapsedSec.toFixed(0)}s`,
-      });
+      const activeRun = {
+        ...pendingInfo,
+        runId: run.id,
+        runNumber: run.run_number,
+        runUrl: run.html_url,
+      };
+      saveActiveRun(activeRun);
+
+      await pollAndCompleteRun(activeRun, signal);
     } catch (err) {
       stopTimer();
       if (err.name === 'AbortError') {
@@ -600,6 +758,9 @@
         els.pipelineSub.textContent = 'Cancelled';
         showToast('Stopped');
       } else {
+        els.pipelineIcon.className = 'pipeline-icon stopped';
+        els.pipelineTitle.textContent = 'Failed';
+        els.pipelineSub.textContent = err.message || 'Check Logs ↗';
         showAlert(err.message || 'Request failed.', 'error');
         if (!state.lastOutput) clearOutput();
       }
@@ -919,10 +1080,11 @@
     els.rerunBtn.addEventListener('click', () => runHumanize(true));
     els.pullLatestBtn.addEventListener('click', fetchLatestOutput);
     els.stopBtn.addEventListener('click', async () => {
+      const cancelId = state.activeRunId || loadActiveRun()?.runId;
       state.controller?.abort();
-      if (state.activeRunId && state.ghToken) {
-        try { await ghFetch(`/repos/${state.ghRepo}/actions/runs/${state.activeRunId}/cancel`, { method: 'POST' }); } catch { /* ignore */ }
-        state.activeRunId = null;
+      clearActiveRun();
+      if (cancelId && state.ghToken) {
+        try { await ghFetch(`/repos/${state.ghRepo}/actions/runs/${cancelId}/cancel`, { method: 'POST' }); } catch { /* ignore */ }
       }
     });
     els.alertDismiss.addEventListener('click', hideAlert);
@@ -986,6 +1148,23 @@
     els.clearCacheBtn.addEventListener('click', () => {
       state.cache = {}; saveCacheStore(); refreshKeyPreview(); renderCacheDrawer(); showToast('Cache cleared');
     });
+    // Refresh live workflow status immediately when switching back to this tab
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      const saved = loadActiveRun();
+      if (!saved || !state.ghToken) return;
+      if (saved.startedAt && state.timerInterval) {
+        els.pipelineTimer.textContent = formatTimer(Math.max(0, (Date.now() - saved.startedAt) / 1000));
+      }
+      if (!state.controller) {
+        resumeActiveRunIfAny();
+      } else if (saved.runId) {
+        checkRunOnce(saved, state.controller.signal).catch(() => {});
+      }
+    });
+
+    // Auto-resume any in-flight or just-finished workflow run on reopen/reload
+    resumeActiveRunIfAny();
   }
 
   init();
