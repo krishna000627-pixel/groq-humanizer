@@ -4,7 +4,7 @@ A fast, zero-build static web app that rewrites stiff or robotic text into natur
 
 ## Features
 
-- **Bring Your Own Key (BYOK)**: Users enter their own free [Groq API key](https://console.groq.com/keys), saved strictly in their browser's `localStorage`.
+- **Bring Your Own Key (BYOK)**: Users enter their own free [Groq API key](https://console.groq.com/keys), saved in a browser cookie (`SameSite=Strict`, `Secure` on HTTPS, 30-day expiry) by default or in `localStorage`.
 - **No Backend Needed**: Calls `https://api.groq.com/openai/v1/chat/completions` directly via HTTPS with real-time streaming.
 - **Live Model Discovery**: Automatically fetches active chat models from your Groq account (defaults to `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, and `openai/gpt-oss-20b`).
 - **Tone & Strength Controls**: Natural, Casual, Professional, Academic, Concise, and Storytelling presets with Light / Balanced / Deep intensity.
@@ -33,6 +33,7 @@ Then visit `http://localhost:8000`.
 ## Privacy Note
 
 Because this app runs as a static site with no server:
-- Your API key is stored only in `localStorage` on your device.
+- Your API key is stored only in this browser — in a path-scoped cookie (`SameSite=Strict`, `Secure` on HTTPS, 30-day expiry) by default, or in `localStorage` if you prefer (or if cookies are blocked on `file://`).
+- Because JavaScript must read the key to call Groq directly from the browser, this cookie cannot be `HttpOnly`.
 - Requests go directly from your browser to `api.groq.com`.
 - Avoid saving your API key on shared or public computers.

@@ -211,7 +211,7 @@
     <footer class="footer">
       <p>
         Bring your own <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq API key</a>.
-        Your key and history stay in your browser's <code>localStorage</code> and are never sent to any third-party server.
+        Your key stays in this browser (cookie or <code>localStorage</code>) and is never sent to any third-party server.
       </p>
       <p class="footer-note">Rhythm &amp; cliché counts are simple local writing heuristics, not AI-detector scores.</p>
     </footer>
@@ -262,10 +262,21 @@
           </p>
         </div>
 
+        <div class="field">
+          <label for="keyStorageSelect" class="field-label">API Key Storage</label>
+          <select id="keyStorageSelect" class="select-input full-width">
+            <option value="cookie">Browser Cookie (30 days, SameSite=Strict)</option>
+            <option value="localStorage">localStorage (persistent in this browser)</option>
+          </select>
+          <p class="field-help" id="storageHelp">
+            Cookies are scoped to this site path and use <code>Secure</code> automatically over HTTPS.
+          </p>
+        </div>
+
         <div class="privacy-box">
           <strong>Privacy &amp; security:</strong> Because this site is hosted statically on GitHub Pages,
-          there is no backend server. Your API key is stored only in this browser's <code>localStorage</code>
-          and sent directly to <code>https://api.groq.com</code>. Don't save your key on a shared or public computer.
+          there is no backend server. Your API key is stored only in this browser (in a client-readable cookie
+          or <code>localStorage</code>) and sent directly to <code>https://api.groq.com</code>. Don't save your key on a shared or public computer.
         </div>
 
         <p id="settingsFeedback" class="feedback hidden"></p>

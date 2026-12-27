@@ -4,6 +4,7 @@
   const GROQ_BASE = 'https://api.groq.com/openai/v1';
   const STORAGE = {
     key: 'groq_humanizer_api_key',
+    keyMode: 'groq_humanizer_key_storage',
     model: 'groq_humanizer_model',
     models: 'groq_humanizer_models_cache',
     tone: 'groq_humanizer_tone',
@@ -11,6 +12,7 @@
     theme: 'groq_humanizer_theme',
     history: 'groq_humanizer_history',
   };
+  const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
   const DEFAULT_MODELS = [
     { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Best quality)' },
@@ -120,6 +122,8 @@
     closeSettingsBtn: $('closeSettingsBtn'),
     apiKeyInput: $('apiKeyInput'),
     toggleKeyVisBtn: $('toggleKeyVisBtn'),
+    keyStorageSelect: $('keyStorageSelect'),
+    storageHelp: $('storageHelp'),
     modelSelect: $('modelSelect'),
     customModelInput: $('customModelInput'),
     refreshModelsBtn: $('refreshModelsBtn'),
@@ -136,10 +140,11 @@
 
   let state = {
     apiKey: '',
+    keyStorage: 'cookie',
     model: DEFAULT_MODELS[0].id,
     models: loadCachedModels(),
-    tone: localStorage.getItem(STORAGE.tone) || 'natural',
-    strength: Number(localStorage.getItem(STORAGE.strength)) || 2,
+    tone: safeStorageGet(STORAGE.tone) || 'natural',
+    strength: Number(safeStorageGet(STORAGE.strength)) || 2,
     view: 'clean',
     lastInput: '',
     lastOutput: '',
@@ -147,6 +152,115 @@
     history: loadHistory(),
     toastTimer: null,
   };
+
+  function getCookiePath() {
+    if (!window.location || !window.location.pathname) return '/';
+    const dir = window.location.pathname.replace(/[^/]*$/, '');
+    return dir || '/';
+  }
+
+  function getCookie(name) {
+    try {
+      const target = `${encodeURIComponent(name)}=`;
+      const parts = document.cookie ? document.cookie.split(';') : [];
+      for (const raw of parts) {
+        const part = raw.trim();
+        if (part.startsWith(target)) {
+          return decodeURIComponent(part.slice(target.length));
+        }
+      }
+    } catch {
+      // ignore cookie read errors
+    }
+    return '';
+  }
+
+  function setCookie(name, value, maxAgeSeconds = COOKIE_MAX_AGE) {
+    try {
+      const attrs = [
+        `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+        `Max-Age=${maxAgeSeconds}`,
+        `Path=${getCookiePath()}`,
+        'SameSite=Strict',
+      ];
+      if (window.location && window.location.protocol === 'https:') {
+        attrs.push('Secure');
+      }
+      document.cookie = attrs.join('; ');
+      return maxAgeSeconds <= 0 || getCookie(name) === value;
+    } catch {
+      return false;
+    }
+  }
+
+  function deleteCookie(name) {
+    setCookie(name, '', 0);
+  }
+
+  function safeRemoveStorage(k) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // ignore
+    }
+  }
+
+  function loadApiKey() {
+    const fromCookie = getCookie(STORAGE.key).trim();
+    if (fromCookie) return { key: fromCookie, mode: 'cookie' };
+    const fromLocal = safeStorageGet(STORAGE.key).trim();
+    if (fromLocal) return { key: fromLocal, mode: 'localStorage' };
+    const preferred = safeStorageGet(STORAGE.keyMode, 'cookie');
+    return { key: '', mode: preferred === 'localStorage' ? 'localStorage' : 'cookie' };
+  }
+
+  function saveApiKey(key, mode) {
+    const chosen = mode === 'localStorage' ? 'localStorage' : 'cookie';
+    state.apiKey = key;
+    if (!key) {
+      deleteCookie(STORAGE.key);
+      safeRemoveStorage(STORAGE.key);
+      state.keyStorage = chosen;
+      safeStorageSet(STORAGE.keyMode, chosen);
+      return { savedTo: chosen, fellBack: false };
+    }
+
+    if (chosen === 'cookie') {
+      const ok = setCookie(STORAGE.key, key);
+      if (ok) {
+        safeRemoveStorage(STORAGE.key);
+        state.keyStorage = 'cookie';
+        safeStorageSet(STORAGE.keyMode, 'cookie');
+        return { savedTo: 'cookie', fellBack: false };
+      }
+      // Fallback for file:// or browsers blocking cookies
+      safeStorageSet(STORAGE.key, key);
+      state.keyStorage = 'localStorage';
+      safeStorageSet(STORAGE.keyMode, 'localStorage');
+      return { savedTo: 'localStorage', fellBack: true };
+    }
+
+    deleteCookie(STORAGE.key);
+    safeStorageSet(STORAGE.key, key);
+    state.keyStorage = 'localStorage';
+    safeStorageSet(STORAGE.keyMode, 'localStorage');
+    return { savedTo: 'localStorage', fellBack: false };
+  }
+
+  function clearApiKey() {
+    state.apiKey = '';
+    deleteCookie(STORAGE.key);
+    safeRemoveStorage(STORAGE.key);
+  }
+
+  function updateStorageHelp() {
+    if (!els.storageHelp || !els.keyStorageSelect) return;
+    if (els.keyStorageSelect.value === 'cookie') {
+      els.storageHelp.innerHTML = 'Scoped to this site path, expires in 30 days, uses <code>SameSite=Strict</code> and <code>Secure</code> on HTTPS.';
+    } else {
+      els.storageHelp.innerHTML = 'Stored persistently in this browser\'s <code>localStorage</code> until you remove it or clear site data.';
+    }
+  }
 
   function safeStorageGet(k, fallback = '') {
     try {
@@ -196,7 +310,9 @@
   }
 
   function init() {
-    state.apiKey = safeStorageGet(STORAGE.key).trim();
+    const loaded = loadApiKey();
+    state.apiKey = loaded.key;
+    state.keyStorage = loaded.mode;
     state.model = safeStorageGet(STORAGE.model, DEFAULT_MODELS[0].id);
 
     const savedTheme = safeStorageGet(STORAGE.theme);
@@ -345,12 +461,13 @@
     });
 
     els.clearKeyBtn.addEventListener('click', () => {
-      state.apiKey = '';
-      localStorage.removeItem(STORAGE.key);
+      clearApiKey();
       els.apiKeyInput.value = '';
       updateKeyStatus();
-      setSettingsFeedback('API key removed from this browser.', 'ok');
+      setSettingsFeedback('API key removed from cookie and localStorage.', 'ok');
     });
+
+    els.keyStorageSelect.addEventListener('change', updateStorageHelp);
 
     els.refreshModelsBtn.addEventListener('click', async () => {
       const candidateKey = els.apiKeyInput.value.trim() || state.apiKey;
@@ -371,12 +488,15 @@
       els.testKeyBtn.textContent = 'Checking…';
       try {
         await fetchAndCacheModels(candidateKey, false);
-        state.apiKey = candidateKey;
-        safeStorageSet(STORAGE.key, state.apiKey);
+        const result = saveApiKey(candidateKey, els.keyStorageSelect.value);
+        els.keyStorageSelect.value = result.savedTo;
+        updateStorageHelp();
         commitSelectedModelFromModal();
         updateKeyStatus();
         hideAlert();
-        setSettingsFeedback('Connected! Your key is saved in this browser.', 'ok');
+        const where = result.savedTo === 'cookie' ? 'browser cookie (30 days)' : 'localStorage';
+        const note = result.fellBack ? ' (cookies were blocked here, so localStorage was used)' : '';
+        setSettingsFeedback(`Connected! Saved in ${where}${note}.`, 'ok');
       } catch (err) {
         setSettingsFeedback(err.message || 'Could not validate key.', 'err');
       } finally {
@@ -388,15 +508,25 @@
     els.settingsForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const candidateKey = els.apiKeyInput.value.trim();
+      const selectedMode = els.keyStorageSelect.value;
       if (candidateKey) {
-        state.apiKey = candidateKey;
-        safeStorageSet(STORAGE.key, state.apiKey);
+        const result = saveApiKey(candidateKey, selectedMode);
+        els.keyStorageSelect.value = result.savedTo;
+        updateStorageHelp();
+        if (result.fellBack) {
+          showToast('Saved to localStorage (cookies unavailable here)');
+        } else {
+          showToast(`Saved key in ${result.savedTo === 'cookie' ? 'cookie' : 'localStorage'}`);
+        }
+      } else {
+        state.keyStorage = selectedMode === 'localStorage' ? 'localStorage' : 'cookie';
+        safeStorageSet(STORAGE.keyMode, state.keyStorage);
+        showToast('Settings saved');
       }
       commitSelectedModelFromModal();
       updateKeyStatus();
       hideAlert();
       els.settingsModal.close();
-      showToast('Settings saved');
     });
 
     // History drawer
@@ -434,6 +564,8 @@
     els.apiKeyInput.value = state.apiKey;
     els.apiKeyInput.type = 'password';
     els.toggleKeyVisBtn.textContent = 'Show';
+    els.keyStorageSelect.value = state.keyStorage;
+    updateStorageHelp();
     els.settingsFeedback.classList.add('hidden');
     syncModelSelects();
     els.settingsModal.showModal();
