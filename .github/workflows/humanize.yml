@@ -90,7 +90,7 @@ jobs:
 
       - name: Install Python dependencies (CPU PyTorch)
         run: |
-          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.5.1"
           pip install --no-cache-dir -r scripts/requirements.txt
 
       - name: Run BART + Humarin + OPUS-MT humanizer
