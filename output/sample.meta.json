@@ -1,0 +1,15 @@
+{
+  "cacheKey": "74645796f456c4a8",
+  "model": "humarin/chatgpt_paraphraser_on_T5_base",
+  "strength": "balanced",
+  "translateHops": "none",
+  "stripHeadings": true,
+  "mtApplied": false,
+  "totalSentences": 3,
+  "cacheHits": 0,
+  "freshRuns": 3,
+  "cacheStoreSize": 3,
+  "missingNumbers": [],
+  "elapsedSeconds": 12.7,
+  "updatedAt": "2026-12-27T09:50:25Z"
+}
