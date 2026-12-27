@@ -18,9 +18,10 @@ You can also click **Actions → Humanize with T5-base → Run workflow** manual
 - **`translate_hops`:** optional MyMemory round-trip translation (`none`, `de`, `fr`, `es`, `ja`, `de,fr`)
 - **`strip_headings`:** remove markdown headings like `## The Path Forward`
 
-## 2. Instant Browser Web App (GitHub Pages)
+## 2. Live Web App Linked to T5-base (GitHub Pages)
 
-Still live at [krishna000627-pixel.github.io/groq-humanizer](https://krishna000627-pixel.github.io/groq-humanizer/):
+Live at [krishna000627-pixel.github.io/groq-humanizer](https://krishna000627-pixel.github.io/groq-humanizer/):
+- **T5-base (GH Action) mode** — paste a fine-grained GitHub token (`Contents: Read & write` + `Actions: Read & write` on this repo only) in **Keys & Setup**. The site uploads your text to `input/web-job.txt`, triggers `humanize.yml`, shows live progress, and loads `output/web-job.humanized.txt` straight back into the editor (~35–60s).
 - **Keyless mode** — local rule-based rephrase + free MyMemory round-trip translation + **G-Translate** button.
 - **Gemini API mode** — bring your own free key from [Google AI Studio](https://aistudio.google.com/apikey) (stored in a path-scoped browser cookie or `localStorage`).
 

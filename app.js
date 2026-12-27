@@ -3,9 +3,19 @@
 
   const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   const MYMEMORY_BASE = 'https://api.mymemory.translated.net/get';
+  const GITHUB_API = 'https://api.github.com';
+  const DEFAULT_GH_REPO = 'krishna000627-pixel/groq-humanizer';
+  const DEFAULT_GH_BRANCH = 'main';
+  const GH_WORKFLOW_FILE = 'humanize.yml';
+  const GH_INPUT_PATH = 'input/web-job.txt';
+  const GH_OUTPUT_PATH = 'output/web-job.humanized.txt';
 
   const STORAGE = {
     key: 'gemini_humanizer_api_key',
+    ghToken: 'humanizer_gh_token',
+    ghRepo: 'humanizer_gh_repo',
+    ghBranch: 'humanizer_gh_branch',
+    t5Model: 'humanizer_t5_model',
     keyMode: 'gemini_humanizer_key_storage',
     engine: 'gemini_humanizer_engine',
     translate: 'gemini_humanizer_translate',
@@ -225,6 +235,8 @@
     strengthLabel: $('strengthLabel'),
     geminiModelGroup: $('geminiModelGroup'),
     modelQuickSelect: $('modelQuickSelect'),
+    t5ModelGroup: $('t5ModelGroup'),
+    t5ModelSelect: $('t5ModelSelect'),
     usePipeline: $('usePipeline'),
     keepFacts: $('keepFacts'),
     keepFormatting: $('keepFormatting'),
@@ -259,11 +271,16 @@
     pipelineTitle: $('pipelineTitle'),
     pipelineSub: $('pipelineSub'),
     pipelineTimer: $('pipelineTimer'),
+    actionRunLink: $('actionRunLink'),
     pipelineToggleBtn: $('pipelineToggleBtn'),
     pipelineFill: $('pipelineFill'),
     pipelineSteps: $('pipelineSteps'),
+    step1Text: $('step1Text'),
     rewriteStepText: $('rewriteStepText'),
+    step3Text: $('step3Text'),
     translateStepText: $('translateStepText'),
+    step5Text: $('step5Text'),
+    step6Text: $('step6Text'),
     outputText: $('outputText'),
     diffView: $('diffView'),
     googleBridgeBtn: $('googleBridgeBtn'),
@@ -273,9 +290,14 @@
     humanizeLabel: $('humanizeLabel'),
     stopBtn: $('stopBtn'),
     retryBtn: $('retryBtn'),
+    pullLatestBtn: $('pullLatestBtn'),
     settingsModal: $('settingsModal'),
     settingsForm: $('settingsForm'),
     closeSettingsBtn: $('closeSettingsBtn'),
+    ghTokenInput: $('ghTokenInput'),
+    toggleGhVisBtn: $('toggleGhVisBtn'),
+    ghRepoInput: $('ghRepoInput'),
+    ghBranchInput: $('ghBranchInput'),
     apiKeyInput: $('apiKeyInput'),
     toggleKeyVisBtn: $('toggleKeyVisBtn'),
     keyStorageSelect: $('keyStorageSelect'),
@@ -296,6 +318,11 @@
 
   let state = {
     apiKey: '',
+    ghToken: '',
+    ghRepo: DEFAULT_GH_REPO,
+    ghBranch: DEFAULT_GH_BRANCH,
+    t5Model: 'humarin/chatgpt_paraphraser_on_T5_base',
+    activeRunId: null,
     keyStorage: 'cookie',
     engine: 'keyless',
     translatePath: 'de',
@@ -378,48 +405,62 @@
     }
   }
 
-  function loadApiKey() {
-    const fromCookie = getCookie(STORAGE.key).trim();
+  function loadSecret(storageName) {
+    const fromCookie = getCookie(storageName).trim();
     if (fromCookie) return { key: fromCookie, mode: 'cookie' };
-    const fromLocal = safeStorageGet(STORAGE.key).trim();
+    const fromLocal = safeStorageGet(storageName).trim();
     if (fromLocal) return { key: fromLocal, mode: 'localStorage' };
     const preferred = safeStorageGet(STORAGE.keyMode, 'cookie');
     return { key: '', mode: preferred === 'localStorage' ? 'localStorage' : 'cookie' };
   }
 
-  function saveApiKey(key, mode) {
+  function saveSecret(storageName, key, mode) {
     const chosen = mode === 'localStorage' ? 'localStorage' : 'cookie';
-    state.apiKey = key;
     if (!key) {
-      deleteCookie(STORAGE.key);
-      safeRemoveStorage(STORAGE.key);
-      state.keyStorage = chosen;
-      safeStorageSet(STORAGE.keyMode, chosen);
+      deleteCookie(storageName);
+      safeRemoveStorage(storageName);
       return { savedTo: chosen, fellBack: false };
     }
     if (chosen === 'cookie') {
-      if (setCookie(STORAGE.key, key)) {
-        safeRemoveStorage(STORAGE.key);
-        state.keyStorage = 'cookie';
-        safeStorageSet(STORAGE.keyMode, 'cookie');
+      if (setCookie(storageName, key)) {
+        safeRemoveStorage(storageName);
         return { savedTo: 'cookie', fellBack: false };
       }
-      safeStorageSet(STORAGE.key, key);
-      state.keyStorage = 'localStorage';
-      safeStorageSet(STORAGE.keyMode, 'localStorage');
+      safeStorageSet(storageName, key);
       return { savedTo: 'localStorage', fellBack: true };
     }
-    deleteCookie(STORAGE.key);
-    safeStorageSet(STORAGE.key, key);
-    state.keyStorage = 'localStorage';
-    safeStorageSet(STORAGE.keyMode, 'localStorage');
+    deleteCookie(storageName);
+    safeStorageSet(storageName, key);
     return { savedTo: 'localStorage', fellBack: false };
   }
 
-  function clearApiKey() {
+  function loadApiKey() {
+    return loadSecret(STORAGE.key);
+  }
+
+  function saveApiKey(key, mode) {
+    state.apiKey = key;
+    const res = saveSecret(STORAGE.key, key, mode);
+    state.keyStorage = res.savedTo;
+    safeStorageSet(STORAGE.keyMode, res.savedTo);
+    return res;
+  }
+
+  function saveGhToken(token, mode) {
+    state.ghToken = token;
+    const res = saveSecret(STORAGE.ghToken, token, mode);
+    state.keyStorage = res.savedTo;
+    safeStorageSet(STORAGE.keyMode, res.savedTo);
+    return res;
+  }
+
+  function clearAllKeys() {
     state.apiKey = '';
+    state.ghToken = '';
     deleteCookie(STORAGE.key);
     safeRemoveStorage(STORAGE.key);
+    deleteCookie(STORAGE.ghToken);
+    safeRemoveStorage(STORAGE.ghToken);
   }
 
   function updateStorageHelp() {
@@ -465,11 +506,17 @@
 
   function init() {
     const loaded = loadApiKey();
+    const loadedGh = loadSecret(STORAGE.ghToken);
     state.apiKey = loaded.key;
-    state.keyStorage = loaded.mode;
+    state.ghToken = loadedGh.key;
+    state.ghRepo = safeStorageGet(STORAGE.ghRepo, DEFAULT_GH_REPO).trim() || DEFAULT_GH_REPO;
+    state.ghBranch = safeStorageGet(STORAGE.ghBranch, DEFAULT_GH_BRANCH).trim() || DEFAULT_GH_BRANCH;
+    state.t5Model = safeStorageGet(STORAGE.t5Model, 'humarin/chatgpt_paraphraser_on_T5_base');
+    state.keyStorage = loadedGh.key ? loadedGh.mode : loaded.mode;
     state.model = safeStorageGet(STORAGE.model, DEFAULT_MODELS[0].id);
-    state.engine = safeStorageGet(STORAGE.engine, state.apiKey ? 'gemini' : 'keyless');
-    if (state.engine !== 'keyless' && state.engine !== 'gemini') state.engine = 'keyless';
+    const defaultEngine = state.ghToken ? 't5action' : (state.apiKey ? 'gemini' : 'keyless');
+    state.engine = safeStorageGet(STORAGE.engine, defaultEngine);
+    if (!['keyless', 'gemini', 't5action'].includes(state.engine)) state.engine = defaultEngine;
     state.translatePath = safeStorageGet(STORAGE.translate, 'de');
     state.tone = safeStorageGet(STORAGE.tone, 'plain');
     if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
@@ -485,6 +532,7 @@
       els.translateSelect.value = 'de';
       state.translatePath = 'de';
     }
+    els.t5ModelSelect.value = state.t5Model;
 
     applyEngineUI(state.engine);
     applyToneUI(state.tone);
@@ -550,6 +598,11 @@
 
     els.topPRange.addEventListener('input', () => {
       els.topPLabel.textContent = Number(els.topPRange.value).toFixed(2);
+    });
+
+    els.t5ModelSelect.addEventListener('change', () => {
+      state.t5Model = els.t5ModelSelect.value;
+      safeStorageSet(STORAGE.t5Model, state.t5Model);
     });
 
     els.modelQuickSelect.addEventListener('change', () => {
@@ -654,8 +707,17 @@
 
     els.humanizeBtn.addEventListener('click', () => runHumanize(false));
     els.retryBtn.addEventListener('click', () => runHumanize(true));
-    els.stopBtn.addEventListener('click', () => {
+    els.pullLatestBtn.addEventListener('click', fetchLatestT5Output);
+    els.stopBtn.addEventListener('click', async () => {
       if (state.controller) state.controller.abort();
+      if (state.activeRunId && state.ghToken) {
+        try {
+          await ghFetch(`/repos/${state.ghRepo}/actions/runs/${state.activeRunId}/cancel`, { method: 'POST' });
+        } catch {
+          // ignore cancel errors
+        }
+        state.activeRunId = null;
+      }
     });
 
     els.alertDismiss.addEventListener('click', hideAlert);
@@ -667,6 +729,12 @@
       if (e.target === els.settingsModal) els.settingsModal.close();
     });
 
+    els.toggleGhVisBtn.addEventListener('click', () => {
+      const hidden = els.ghTokenInput.type === 'password';
+      els.ghTokenInput.type = hidden ? 'text' : 'password';
+      els.toggleGhVisBtn.textContent = hidden ? 'Hide' : 'Show';
+    });
+
     els.toggleKeyVisBtn.addEventListener('click', () => {
       const hidden = els.apiKeyInput.type === 'password';
       els.apiKeyInput.type = hidden ? 'text' : 'password';
@@ -676,10 +744,11 @@
     els.keyStorageSelect.addEventListener('change', updateStorageHelp);
 
     els.clearKeyBtn.addEventListener('click', () => {
-      clearApiKey();
+      clearAllKeys();
       els.apiKeyInput.value = '';
+      els.ghTokenInput.value = '';
       updateKeyStatus();
-      setSettingsFeedback('Gemini API key removed from cookie and localStorage.', 'ok');
+      setSettingsFeedback('Removed saved GitHub token and Gemini key from this browser.', 'ok');
     });
 
     els.refreshModelsBtn.addEventListener('click', async () => {
@@ -692,26 +761,52 @@
     });
 
     els.testKeyBtn.addEventListener('click', async () => {
-      const candidateKey = els.apiKeyInput.value.trim();
-      if (!candidateKey) {
-        setSettingsFeedback('Please paste your Gemini API key from Google AI Studio.', 'err');
+      const candidateGemini = els.apiKeyInput.value.trim();
+      const candidateGh = els.ghTokenInput.value.trim();
+      const repo = els.ghRepoInput.value.trim() || DEFAULT_GH_REPO;
+      const branch = els.ghBranchInput.value.trim() || DEFAULT_GH_BRANCH;
+      if (!candidateGemini && !candidateGh) {
+        setSettingsFeedback('Enter a GitHub token and/or a Gemini API key to test.', 'err');
         return;
       }
       els.testKeyBtn.disabled = true;
       els.testKeyBtn.textContent = 'Checking…';
+      const notes = [];
       try {
-        await fetchAndCacheModels(candidateKey, false);
-        const result = saveApiKey(candidateKey, els.keyStorageSelect.value);
-        els.keyStorageSelect.value = result.savedTo;
+        if (candidateGh) {
+          const check = await fetch(`${GITHUB_API}/repos/${repo}`, {
+            headers: {
+              Authorization: `Bearer ${candidateGh}`,
+              Accept: 'application/vnd.github+json',
+            },
+          });
+          if (!check.ok) {
+            const msg = await readErrorMessage(check);
+            throw new Error(`GitHub check failed: ${msg}`);
+          }
+          const repoData = await check.json();
+          if (!repoData.permissions?.push) {
+            throw new Error('GitHub token connected, but lacks write permission (Contents + Actions Read & write).');
+          }
+          state.ghRepo = repo;
+          state.ghBranch = branch;
+          safeStorageSet(STORAGE.ghRepo, repo);
+          safeStorageSet(STORAGE.ghBranch, branch);
+          const r = saveGhToken(candidateGh, els.keyStorageSelect.value);
+          notes.push(`GitHub ✓ (${r.savedTo})`);
+        }
+        if (candidateGemini) {
+          await fetchAndCacheModels(candidateGemini, false);
+          const r = saveApiKey(candidateGemini, els.keyStorageSelect.value);
+          commitSelectedModelFromModal();
+          notes.push(`Gemini ✓ (${r.savedTo})`);
+        }
         updateStorageHelp();
-        commitSelectedModelFromModal();
         updateKeyStatus();
         hideAlert();
-        const where = result.savedTo === 'cookie' ? 'browser cookie (30 days)' : 'localStorage';
-        const note = result.fellBack ? ' (cookies were blocked here, so localStorage was used)' : '';
-        setSettingsFeedback(`Connected! Saved in ${where}${note}.`, 'ok');
+        setSettingsFeedback(`Connected: ${notes.join(' · ')}`, 'ok');
       } catch (err) {
-        setSettingsFeedback(err.message || 'Could not validate key.', 'err');
+        setSettingsFeedback(err.message || 'Could not validate credentials.', 'err');
       } finally {
         els.testKeyBtn.disabled = false;
         els.testKeyBtn.textContent = 'Test & Save';
@@ -720,22 +815,22 @@
 
     els.settingsForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const candidateKey = els.apiKeyInput.value.trim();
-      const selectedMode = els.keyStorageSelect.value;
-      if (candidateKey) {
-        const result = saveApiKey(candidateKey, selectedMode);
-        els.keyStorageSelect.value = result.savedTo;
-        updateStorageHelp();
-        showToast(result.fellBack ? 'Saved to localStorage (cookies unavailable)' : `Saved key in ${result.savedTo === 'cookie' ? 'cookie' : 'localStorage'}`);
-      } else {
-        state.keyStorage = selectedMode === 'localStorage' ? 'localStorage' : 'cookie';
-        safeStorageSet(STORAGE.keyMode, state.keyStorage);
-        showToast('Settings saved');
-      }
+      const mode = els.keyStorageSelect.value;
+      const candidateGemini = els.apiKeyInput.value.trim();
+      const candidateGh = els.ghTokenInput.value.trim();
+      state.ghRepo = els.ghRepoInput.value.trim() || DEFAULT_GH_REPO;
+      state.ghBranch = els.ghBranchInput.value.trim() || DEFAULT_GH_BRANCH;
+      safeStorageSet(STORAGE.ghRepo, state.ghRepo);
+      safeStorageSet(STORAGE.ghBranch, state.ghBranch);
+      if (candidateGh) saveGhToken(candidateGh, mode);
+      if (candidateGemini) saveApiKey(candidateGemini, mode);
+      state.keyStorage = mode === 'localStorage' ? 'localStorage' : 'cookie';
+      safeStorageSet(STORAGE.keyMode, state.keyStorage);
       commitSelectedModelFromModal();
       updateKeyStatus();
       hideAlert();
       els.settingsModal.close();
+      showToast('Settings saved');
     });
 
     // History drawer
@@ -762,8 +857,27 @@
       btn.setAttribute('aria-checked', String(active));
     });
     const isGemini = engine === 'gemini';
+    const isT5 = engine === 't5action';
     els.geminiModelGroup.classList.toggle('hidden', !isGemini);
-    els.rewriteStepText.textContent = isGemini ? 'Rewriting sentence by sentence' : 'Keyless rephrasing';
+    els.t5ModelGroup.classList.toggle('hidden', !isT5);
+    els.pullLatestBtn.classList.toggle('hidden', !(isT5 && state.ghToken));
+    if (isT5) {
+      els.step1Text.textContent = 'Uploading text to GitHub';
+      els.rewriteStepText.textContent = 'Starting T5-base workflow';
+      els.step3Text.textContent = 'Loading model & environment';
+      els.translateStepText.textContent = 'Running T5-base line by line';
+      els.step5Text.textContent = 'Fetching humanized output';
+      els.step6Text.textContent = 'Ready';
+    } else {
+      els.step1Text.textContent = 'Reading your text';
+      els.rewriteStepText.textContent = isGemini ? 'Rewriting sentence by sentence' : 'Keyless rephrasing';
+      els.step3Text.textContent = 'Reshaping & keeping meaning';
+      els.translateStepText.textContent = state.translatePath === 'none'
+        ? 'Translation skipped'
+        : `Translating (${['EN', ...state.translatePath.split(',').map((l) => l.toUpperCase()), 'EN'].join('→')})`;
+      els.step5Text.textContent = 'Checking it reads human';
+      els.step6Text.textContent = 'Ready';
+    }
   }
 
   function applyToneUI(tone) {
@@ -775,6 +889,10 @@
   }
 
   function updatePassIndicator() {
+    if (state.engine === 't5action') {
+      els.passIndicator.textContent = 'T5-base → GitHub Actions';
+      return;
+    }
     const transLabel = state.translatePath === 'none'
       ? ''
       : ` + MT (${['EN', ...state.translatePath.split(',').map((l) => l.toUpperCase()), 'EN'].join('→')})`;
@@ -782,12 +900,21 @@
   }
 
   function updateKeyStatus() {
-    const hasKey = Boolean(state.apiKey);
-    els.keyDot.classList.toggle('connected', hasKey);
-    els.keyBtnLabel.textContent = hasKey ? 'Gemini Key Saved' : 'Gemini Key';
+    const hasAny = Boolean(state.ghToken || state.apiKey);
+    els.keyDot.classList.toggle('connected', hasAny);
+    if (state.ghToken && state.apiKey) els.keyBtnLabel.textContent = 'GH + Gemini Saved';
+    else if (state.ghToken) els.keyBtnLabel.textContent = 'GitHub Saved';
+    else if (state.apiKey) els.keyBtnLabel.textContent = 'Gemini Saved';
+    else els.keyBtnLabel.textContent = 'Keys & Setup';
+    els.pullLatestBtn.classList.toggle('hidden', !(state.engine === 't5action' && state.ghToken));
   }
 
   function openSettings() {
+    els.ghTokenInput.value = state.ghToken;
+    els.ghTokenInput.type = 'password';
+    els.toggleGhVisBtn.textContent = 'Show';
+    els.ghRepoInput.value = state.ghRepo;
+    els.ghBranchInput.value = state.ghBranch;
     els.apiKeyInput.value = state.apiKey;
     els.apiKeyInput.type = 'password';
     els.toggleKeyVisBtn.textContent = 'Show';
@@ -1139,9 +1266,8 @@
     els.pipelineSub.textContent = 'Starting pipeline';
     els.pipelineFill.style.width = '6%';
     els.pipelineToggleBtn.classList.add('hidden');
-    els.translateStepText.textContent = state.translatePath === 'none'
-      ? 'Translation skipped'
-      : `Translating (${['EN', ...state.translatePath.split(',').map((l) => l.toUpperCase()), 'EN'].join('→')})`;
+    els.actionRunLink.classList.add('hidden');
+    applyEngineUI(state.engine);
     els.pipelineSteps.querySelectorAll('.p-step').forEach((el) => el.classList.remove('active', 'done', 'warn'));
   }
 
@@ -1166,7 +1292,8 @@
   }
 
   function splitParagraphsAndSentences(text) {
-    const lines = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    // Split on BOTH blank lines and single newlines so pasted multi-line articles never collapse into para 1/1
+    const lines = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
     const keepMd = Boolean(els.keepFormatting && els.keepFormatting.checked);
     const paragraphs = [];
 
@@ -1254,6 +1381,240 @@
     return { temperature, topP };
   }
 
+  // ---------- GitHub Actions T5-base Bridge ----------
+
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function base64ToUtf8(b64) {
+    const bin = atob(b64.replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function ghFetch(path, opts = {}) {
+    const res = await fetch(`${GITHUB_API}${path}`, {
+      ...opts,
+      headers: {
+        Authorization: `Bearer ${state.ghToken}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+    if (!res.ok && res.status !== 404) {
+      const msg = await readErrorMessage(res);
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+    return res;
+  }
+
+  async function ghGetFile(filePath, signal) {
+    const res = await ghFetch(`/repos/${state.ghRepo}/contents/${filePath}?ref=${encodeURIComponent(state.ghBranch)}&t=${Date.now()}`, { signal });
+    if (res.status === 404) return null;
+    const data = await res.json();
+    return { sha: data.sha, content: base64ToUtf8(data.content || '') };
+  }
+
+  async function ghPutFile(filePath, content, message, signal) {
+    const existing = await ghGetFile(filePath, signal);
+    const body = {
+      message,
+      content: utf8ToBase64(content),
+      branch: state.ghBranch,
+      ...(existing?.sha ? { sha: existing.sha } : {}),
+    };
+    const res = await ghFetch(`/repos/${state.ghRepo}/contents/${filePath}`, {
+      method: 'PUT',
+      signal,
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const msg = await readErrorMessage(res);
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+    return res.json();
+  }
+
+  function sleepAbortable(ms, signal) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        }, { once: true });
+      }
+    });
+  }
+
+  async function fetchLatestT5Output() {
+    if (!state.ghToken) {
+      showAlert('Add your GitHub token in Keys & Setup first.', 'info', 'Open setup', openSettings);
+      return;
+    }
+    try {
+      const file = await ghGetFile(GH_OUTPUT_PATH);
+      if (!file || !file.content.trim()) {
+        showAlert('No web-job output found yet in output/web-job.humanized.txt.', 'info');
+        return;
+      }
+      state.lastOutput = file.content.trim();
+      els.outputPlaceholder.classList.add('hidden');
+      els.outputText.textContent = state.lastOutput;
+      els.outputText.classList.remove('hidden');
+      els.copyBtn.disabled = false;
+      els.downloadBtn.disabled = false;
+      els.googleBridgeBtn.disabled = false;
+      els.retryBtn.classList.remove('hidden');
+      updateOutputMetrics();
+      renderOutputView();
+      showToast('Fetched latest T5-base output');
+    } catch (err) {
+      showAlert(`Could not fetch output: ${err.message}`, 'error');
+    }
+  }
+
+  async function runT5Action(input, isVariation, startTime, signal) {
+    const strengthMap = { 1: 'light', 2: 'balanced', 3: 'deep' };
+    const strength = strengthMap[state.strength] || 'balanced';
+    const translateHops = ['de', 'fr', 'es', 'ja', 'de,fr'].includes(state.translatePath)
+      ? state.translatePath
+      : 'none';
+    const stripHeadings = !els.keepFormatting.checked;
+    const dispatchTime = Date.now() - 4000;
+
+    // Step 1: Upload input to input/web-job.txt with [skip ci]
+    setPipelineStep('1', 'active', `Uploading ${countWords(input)} words to ${GH_INPUT_PATH}…`, 12);
+    await ghPutFile(GH_INPUT_PATH, input + '\n', 'chore: queue web-job text for T5-base [skip ci]', signal);
+    setPipelineStep('1', 'done', 'Uploaded input to GitHub', 22);
+
+    // Step 2: Dispatch workflow with exact UI settings
+    setPipelineStep('2', 'active', `Triggering ${GH_WORKFLOW_FILE} (${strength}${isVariation ? ', deep' : ''})…`, 28);
+    const dispatchRes = await ghFetch(`/repos/${state.ghRepo}/actions/workflows/${GH_WORKFLOW_FILE}/dispatches`, {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({
+        ref: state.ghBranch,
+        inputs: {
+          input_file: GH_INPUT_PATH,
+          model: state.t5Model,
+          translate_hops: translateHops,
+          strength: isVariation && strength === 'balanced' ? 'deep' : strength,
+          strip_headings: stripHeadings,
+        },
+      }),
+    });
+    if (!dispatchRes.ok) {
+      const msg = await readErrorMessage(dispatchRes);
+      throw new Error(`Could not start GitHub Action: ${msg}`);
+    }
+
+    // Find newly created run ID
+    let run = null;
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await sleepAbortable(2500, signal);
+      const runsRes = await ghFetch(`/repos/${state.ghRepo}/actions/workflows/${GH_WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=8`, { signal });
+      if (!runsRes.ok) continue;
+      const runsData = await runsRes.json();
+      const found = (runsData.workflow_runs || []).find((r) => new Date(r.created_at).getTime() >= dispatchTime);
+      if (found) {
+        run = found;
+        break;
+      }
+    }
+    if (!run) throw new Error('Workflow triggered, but run ID did not appear yet. Tap "Fetch latest T5 output" in ~1 minute.');
+
+    state.activeRunId = run.id;
+    els.actionRunLink.href = run.html_url;
+    els.actionRunLink.classList.remove('hidden');
+    setPipelineStep('2', 'done', `Workflow started (#${run.run_number})`, 36);
+    setPipelineStep('3', 'active', 'Waiting for GitHub runner…', 42);
+
+    // Step 3 & 4: Poll run + jobs until completed
+    let completed = false;
+    for (let poll = 0; poll < 150; poll++) {
+      await sleepAbortable(4000, signal);
+      const statusRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${run.id}?t=${Date.now()}`, { signal });
+      if (!statusRes.ok) continue;
+      const statusData = await statusRes.json();
+
+      if (statusData.status === 'completed') {
+        completed = true;
+        if (statusData.conclusion !== 'success') {
+          state.activeRunId = null;
+          throw new Error(`GitHub Action ended with "${statusData.conclusion}". Tap "Logs ↗" to inspect.`);
+        }
+        break;
+      }
+
+      // Inspect job steps for accurate live progress
+      const jobsRes = await ghFetch(`/repos/${state.ghRepo}/actions/runs/${run.id}/jobs?t=${Date.now()}`, { signal });
+      if (jobsRes.ok) {
+        const jobsData = await jobsRes.json();
+        const steps = jobsData?.jobs?.[0]?.steps || [];
+        const activeStep = steps.find((s) => s.status === 'in_progress');
+        if (activeStep) {
+          const n = activeStep.name.toLowerCase();
+          if (n.includes('run t5-base')) {
+            setPipelineStep('3', 'done', 'Environment & model cache ready', 56);
+            setPipelineStep('4', 'active', 'Running T5-base line by line on GitHub CPU…', 72);
+          } else if (n.includes('commit')) {
+            setPipelineStep('3', 'done', 'Environment ready', 60);
+            setPipelineStep('4', 'done', 'T5-base rewriting finished', 86);
+            setPipelineStep('5', 'active', 'Saving output back to repo…', 92);
+          } else {
+            setPipelineStep('3', 'active', `${activeStep.name}…`, 48);
+          }
+        }
+      }
+    }
+
+    state.activeRunId = null;
+    if (!completed) throw new Error('Timed out waiting for GitHub Action. Tap "Fetch latest T5 output" once it finishes.');
+
+    setPipelineStep('3', 'done', 'Environment ready', 60);
+    setPipelineStep('4', 'done', 'T5-base finished rewriting', 88);
+    setPipelineStep('5', 'active', `Fetching ${GH_OUTPUT_PATH}…`, 94);
+
+    // Step 5: Read generated output directly from repo
+    const outFile = await ghGetFile(GH_OUTPUT_PATH, signal);
+    if (!outFile || !outFile.content.trim()) {
+      throw new Error(`Action finished, but ${GH_OUTPUT_PATH} was empty or missing.`);
+    }
+    const result = outFile.content.trim();
+    setPipelineStep('5', 'done', 'Loaded T5-base output', 97);
+    setPipelineStep('6', 'done', 'Your humanized text is ready', 100);
+
+    const elapsedSec = (performance.now() - startTime) / 1000;
+    stopPipelineTimer(elapsedSec);
+    els.pipelineIcon.className = 'pipeline-icon done';
+    els.pipelineTitle.textContent = 'Ready (T5-base)';
+    els.pipelineSub.textContent = 'Click any sentence below to edit before copying';
+    els.pipelineToggleBtn.classList.remove('hidden');
+    els.pipelineToggleBtn.textContent = 'Hide';
+
+    state.lastOutput = result;
+    els.outputText.textContent = result;
+    els.outputText.classList.remove('hidden');
+    els.genTime.textContent = `${elapsedSec.toFixed(0)}s (T5-base)`;
+    els.genTime.classList.remove('hidden');
+
+    updateOutputMetrics();
+    renderOutputView();
+    addHistoryEntry(input, state.lastOutput);
+    els.retryBtn.classList.remove('hidden');
+    els.copyBtn.disabled = false;
+    els.downloadBtn.disabled = false;
+    els.googleBridgeBtn.disabled = false;
+  }
+
   // ---------- Main Execution ----------
 
   async function runHumanize(isVariation) {
@@ -1266,8 +1627,19 @@
       return;
     }
 
+    if (state.engine === 't5action' && !state.ghToken) {
+      showAlert(
+        'Add a fine-grained GitHub token to trigger T5-base directly from this page.',
+        'info',
+        'Open setup',
+        openSettings,
+      );
+      openSettings();
+      return;
+    }
+
     if (state.engine === 'gemini' && !state.apiKey) {
-      showAlert('Add your free Gemini API key, or switch Engine to "Keyless (No API Key)".', 'error', 'Add key', openSettings);
+      showAlert('Add your free Gemini API key, or switch Engine to "Keyless".', 'error', 'Add key', openSettings);
       openSettings();
       return;
     }
@@ -1281,6 +1653,7 @@
     const signal = state.controller.signal;
     state.lastInput = input;
     state.lastOutput = '';
+    state.activeRunId = null;
 
     setGenerating(true);
     els.outputPlaceholder.classList.add('hidden');
@@ -1296,6 +1669,10 @@
     startPipelineTimer(startTime);
 
     try {
+      if (state.engine === 't5action') {
+        await runT5Action(input, isVariation, startTime, signal);
+        return;
+      }
       // Step 1: Read & parse
       setPipelineStep('1', 'active', 'Splitting into paragraphs and sentences…', 10);
       const paragraphs = splitParagraphsAndSentences(input);
@@ -1689,7 +2066,7 @@
     state.history.unshift({
       id: Date.now(),
       timestamp: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-      mode: state.engine === 'gemini' ? 'Gemini' : 'Keyless',
+      mode: state.engine === 't5action' ? 'T5-base' : (state.engine === 'gemini' ? 'Gemini' : 'Keyless'),
       translate: state.translatePath === 'none' ? '' : state.translatePath.toUpperCase(),
       input,
       output,

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4.0" />
+  <link rel="stylesheet" href="styles.css?v=5.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,8 +18,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v4.0</span></h1>
-          <p class="brand-sub">Keyless rephrase + round-trip translation, or Gemini API</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v5.0</span></h1>
+          <p class="brand-sub">T5-base (GitHub Actions), Keyless MT, or Gemini API</p>
         </div>
       </div>
 
@@ -36,7 +36,7 @@
 
         <button type="button" id="keyBtn" class="btn btn-outline key-status" aria-haspopup="dialog" aria-controls="settingsModal">
           <span class="status-dot" id="keyDot" aria-hidden="true"></span>
-          <span id="keyBtnLabel">Gemini Key</span>
+          <span id="keyBtnLabel">Keys &amp; Setup</span>
         </button>
 
         <button type="button" id="themeBtn" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
@@ -57,8 +57,9 @@
         <div class="control-group">
           <span class="control-label">Engine</span>
           <div class="segmented" role="radiogroup" aria-label="Rewrite engine" id="engineGroup">
-            <button type="button" class="seg-btn active" data-engine="keyless" role="radio" aria-checked="true">Keyless (No API Key)</button>
+            <button type="button" class="seg-btn active" data-engine="keyless" role="radio" aria-checked="true">Keyless</button>
             <button type="button" class="seg-btn" data-engine="gemini" role="radio" aria-checked="false">Gemini API</button>
+            <button type="button" class="seg-btn" data-engine="t5action" role="radio" aria-checked="false">T5-base (GH Action)</button>
           </div>
         </div>
 
@@ -104,6 +105,14 @@
         <div class="control-group" id="geminiModelGroup">
           <label for="modelQuickSelect" class="control-label">Gemini Model</label>
           <select id="modelQuickSelect" class="select-input" aria-label="Gemini model"></select>
+        </div>
+
+        <div class="control-group hidden" id="t5ModelGroup">
+          <label for="t5ModelSelect" class="control-label">T5-base Model</label>
+          <select id="t5ModelSelect" class="select-input" aria-label="T5-base model">
+            <option value="humarin/chatgpt_paraphraser_on_T5_base">ChatGPT Paraphraser T5-base</option>
+            <option value="Vamsi/T5_Paraphrase_Paws">T5 Paraphrase PAWS</option>
+          </select>
         </div>
 
         <div class="control-group toggles-group">
@@ -245,6 +254,7 @@
                 </div>
               </div>
               <div class="pipeline-head-right">
+                <a id="actionRunLink" class="btn btn-ghost btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Logs ↗</a>
                 <span class="pipeline-timer" id="pipelineTimer">0:00</span>
                 <button type="button" id="pipelineToggleBtn" class="btn btn-ghost btn-sm hidden">Steps</button>
               </div>
@@ -253,12 +263,12 @@
               <div class="pipeline-fill" id="pipelineFill"></div>
             </div>
             <div class="pipeline-steps" id="pipelineSteps">
-              <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span>Reading your text</span></div>
-              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span id="translateStepText">Round-trip translating</span></div>
+              <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span id="step1Text">Reading your text</span></div>
               <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span id="rewriteStepText">Rephrasing sentences</span></div>
-              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span>Checking it reads human</span></div>
-              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span>Reshaping &amp; keeping meaning</span></div>
-              <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span>Ready</span></div>
+              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span id="step3Text">Reshaping &amp; keeping meaning</span></div>
+              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span id="translateStepText">Round-trip translating</span></div>
+              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span id="step5Text">Checking it reads human</span></div>
+              <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span id="step6Text">Ready</span></div>
             </div>
           </div>
 
@@ -294,6 +304,10 @@
       <button type="button" id="retryBtn" class="btn btn-outline btn-lg hidden">
         Try another variation
       </button>
+
+      <button type="button" id="pullLatestBtn" class="btn btn-outline btn-lg hidden">
+        Fetch latest T5 output
+      </button>
     </div>
 
     <footer class="footer">
@@ -309,50 +323,85 @@
   <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
     <form method="dialog" class="modal-card" id="settingsForm">
       <div class="modal-header">
-        <h2 id="settingsTitle">Gemini API Settings</h2>
+        <h2 id="settingsTitle">Keys &amp; Connection Settings</h2>
         <button type="button" class="btn btn-icon" id="closeSettingsBtn" aria-label="Close settings">×</button>
       </div>
 
       <div class="modal-body">
-        <div class="field">
-          <label for="apiKeyInput" class="field-label">Gemini API Key (optional)</label>
-          <div class="input-with-btn">
+        <div class="settings-section">
+          <div class="section-heading">T5-base via GitHub Actions</div>
+          <div class="field">
+            <label for="ghTokenInput" class="field-label">GitHub Token (Fine-grained PAT)</label>
+            <div class="input-with-btn">
+              <input
+                type="password"
+                id="ghTokenInput"
+                class="text-input mono"
+                placeholder="github_pat_..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="button" id="toggleGhVisBtn" class="btn btn-ghost btn-sm">Show</button>
+            </div>
+            <p class="field-help">
+              Create at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub Tokens</a>
+              with <strong>Contents: Read &amp; write</strong> and <strong>Actions: Read &amp; write</strong> on this repo only.
+            </p>
+          </div>
+          <div class="field-row-2">
+            <div class="field">
+              <label for="ghRepoInput" class="field-label">Repository</label>
+              <input type="text" id="ghRepoInput" class="text-input mono" value="krishna000627-pixel/groq-humanizer" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="ghBranchInput" class="field-label">Branch</label>
+              <input type="text" id="ghBranchInput" class="text-input mono" value="main" spellcheck="false" />
+            </div>
+          </div>
+        </div>
+
+        <hr class="modal-divider" />
+
+        <div class="settings-section">
+          <div class="section-heading">Gemini API (optional)</div>
+          <div class="field">
+            <label for="apiKeyInput" class="field-label">Gemini API Key</label>
+            <div class="input-with-btn">
+              <input
+                type="password"
+                id="apiKeyInput"
+                class="text-input mono"
+                placeholder="AIza..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-sm">Show</button>
+            </div>
+            <p class="field-help">
+              Free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
+            </p>
+          </div>
+
+          <div class="field">
+            <div class="field-label-row">
+              <label for="modelSelect" class="field-label">Gemini Model</label>
+              <button type="button" id="refreshModelsBtn" class="btn btn-ghost btn-sm">Refresh list</button>
+            </div>
+            <select id="modelSelect" class="select-input full-width"></select>
             <input
-              type="password"
-              id="apiKeyInput"
-              class="text-input mono"
-              placeholder="AIza..."
-              autocomplete="off"
-              spellcheck="false"
+              type="text"
+              id="customModelInput"
+              class="text-input mono hidden"
+              placeholder="Enter custom Gemini model ID"
             />
-            <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-sm">Show</button>
+            <p class="field-help" id="modelStatus">
+              Loads your account's live Gemini model list after verifying your key.
+            </p>
           </div>
-          <p class="field-help">
-            Need a free key? Create one at
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
-            Or leave blank and use <strong>Keyless mode</strong>.
-          </p>
         </div>
 
         <div class="field">
-          <div class="field-label-row">
-            <label for="modelSelect" class="field-label">Gemini Model</label>
-            <button type="button" id="refreshModelsBtn" class="btn btn-ghost btn-sm">Refresh list</button>
-          </div>
-          <select id="modelSelect" class="select-input full-width"></select>
-          <input
-            type="text"
-            id="customModelInput"
-            class="text-input mono hidden"
-            placeholder="Enter custom Gemini model ID"
-          />
-          <p class="field-help" id="modelStatus">
-            Loads your account's live Gemini model list after verifying your key.
-          </p>
-        </div>
-
-        <div class="field">
-          <label for="keyStorageSelect" class="field-label">API Key Storage</label>
+          <label for="keyStorageSelect" class="field-label">Token &amp; Key Storage</label>
           <select id="keyStorageSelect" class="select-input full-width">
             <option value="cookie">Browser Cookie (30 days, SameSite=Strict)</option>
             <option value="localStorage">localStorage (persistent in this browser)</option>
@@ -363,16 +412,16 @@
         </div>
 
         <div class="privacy-box">
-          <strong>Privacy &amp; security:</strong> This site is hosted statically on GitHub Pages with no backend server.
-          Your Gemini key stays strictly in this browser (path-scoped cookie or <code>localStorage</code>) and is sent
-          only to <code>generativelanguage.googleapis.com</code>. Free-tier Gemini API data may be used by Google per their terms; avoid saving keys on shared computers.
+          <strong>Privacy &amp; security:</strong> This site has no backend server. Your GitHub token and Gemini key stay
+          strictly in this browser (path-scoped cookie or <code>localStorage</code>) and are sent only to
+          <code>api.github.com</code> / <code>generativelanguage.googleapis.com</code>. Don't save tokens on shared computers.
         </div>
 
         <p id="settingsFeedback" class="feedback hidden"></p>
       </div>
 
       <div class="modal-footer">
-        <button type="button" id="clearKeyBtn" class="btn btn-ghost danger-text">Remove key</button>
+        <button type="button" id="clearKeyBtn" class="btn btn-ghost danger-text">Clear keys</button>
         <div class="modal-footer-right">
           <button type="button" id="testKeyBtn" class="btn btn-outline">Test &amp; Save</button>
           <button type="submit" id="saveSettingsBtn" class="btn btn-primary">Save</button>
@@ -398,6 +447,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=4.0"></script>
+  <script src="app.js?v=5.0"></script>
 </body>
 </html>
