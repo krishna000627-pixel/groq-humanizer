@@ -1,48 +1,45 @@
 (() => {
   'use strict';
 
-  const GROQ_BASE = 'https://api.groq.com/openai/v1';
+  const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+  const MYMEMORY_BASE = 'https://api.mymemory.translated.net/get';
+
   const STORAGE = {
-    key: 'groq_humanizer_api_key',
-    keyMode: 'groq_humanizer_key_storage',
-    model: 'groq_humanizer_model',
-    models: 'groq_humanizer_models_cache',
-    tone: 'groq_humanizer_tone',
-    strength: 'groq_humanizer_strength',
-    theme: 'groq_humanizer_theme',
-    history: 'groq_humanizer_history',
+    key: 'gemini_humanizer_api_key',
+    keyMode: 'gemini_humanizer_key_storage',
+    engine: 'gemini_humanizer_engine',
+    translate: 'gemini_humanizer_translate',
+    model: 'gemini_humanizer_model',
+    models: 'gemini_humanizer_models_cache',
+    tone: 'gemini_humanizer_tone',
+    strength: 'gemini_humanizer_strength',
+    theme: 'gemini_humanizer_theme',
+    history: 'gemini_humanizer_history',
   };
-  const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+  const COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
   const DEFAULT_MODELS = [
-    { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Best quality)' },
-    { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Nuanced & multilingual)' },
-    { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Fastest)' },
+    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Fast & balanced)' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (High free quota)' },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Legacy fast)' },
   ];
 
-  const PREFERRED_ORDER = [
-    'openai/gpt-oss-120b',
-    'qwen/qwen3.8-27b',
-    'openai/gpt-oss-20b',
-  ];
+  const NON_TEXT_MODEL_RE = /(imagen|veo|tts|embed|aqa|audio|robotics|computer-use|vision-only|nano-banana)/i;
 
-  const NON_CHAT_PATTERNS = [
-    /whisper/i,
-    /guard/i,
-    /safeguard/i,
-    /orpheus/i,
-    /tts/i,
-    /playai/i,
-    /embed/i,
-    /moderation/i,
-  ];
+  const LANG_NAMES = {
+    en: 'English',
+    de: 'German',
+    fr: 'French',
+    es: 'Spanish',
+    ja: 'Japanese',
+  };
 
   const TONE_GUIDES = {
-    plain: 'Write in ordinary, literal, unpretentious English. Slightly plain and matter-of-fact beats clever, poetic, or punchy. Simple verbs, everyday nouns, no dramatic flair.',
-    natural: 'Write like a real person explaining something plainly. Clear, grounded, and easy to read. Contractions are fine where they feel normal.',
-    casual: 'Use a relaxed, conversational everyday voice. Simple words, normal contractions, light phrasing.',
-    professional: 'Write plainly and directly like a colleague sending a real memo or brief. Crisp and ordinary, zero corporate buzzwords.',
-    academic: 'Stay accurate and analytical, using clear everyday academic phrasing instead of inflated textbook jargon.',
+    plain: 'Write in ordinary, literal, unpretentious English. Simple verbs, everyday nouns, no dramatic flair.',
+    natural: 'Write like a real person explaining something plainly. Clear, grounded, and easy to read.',
+    casual: 'Use a relaxed, conversational everyday voice. Simple words and light phrasing.',
+    professional: 'Write plainly and directly like a colleague sending a real memo. Crisp and ordinary, zero corporate buzzwords.',
+    academic: 'Stay accurate and analytical, using clear everyday academic phrasing instead of inflated jargon.',
     concise: 'Trim filler and redundant clauses while keeping every fact accurate in plain direct sentences.',
   };
 
@@ -50,25 +47,131 @@
     1: {
       label: 'Light',
       temp: 0.55,
-      freq: 0.15,
-      pres: 0.1,
       guide: 'Paraphrase each sentence lightly in plain words while keeping sentence order close to the original.',
     },
     2: {
       label: 'Balanced',
       temp: 0.72,
-      freq: 0.25,
-      pres: 0.2,
-      guide: 'Paraphrase each sentence with fresh ordinary wording and reshuffle clauses naturally without adding drama or poetic imagery.',
+      guide: 'Paraphrase each sentence with fresh ordinary wording and reshuffle clauses naturally without adding drama.',
     },
     3: {
       label: 'Deep',
-      temp: 0.88,
-      freq: 0.35,
-      pres: 0.25,
-      guide: 'Reword sentences thoroughly using plain, grounded vocabulary, passive or "with X doing Y" phrasing where it fits, and zero literary flourish.',
+      temp: 0.9,
+      guide: 'Reword sentences thoroughly using plain vocabulary, natural passive or "with X doing Y" phrasing where it fits, and zero literary flourish.',
     },
   };
+
+  // Keyless client-side phrase replacements (ordered longest-first)
+  const KEYLESS_PHRASES = [
+    [/\bit is important to note that\s+/gi, ''],
+    [/\bit is worth noting that\s+/gi, ''],
+    [/\bplays a crucial role in\b/gi, 'matters a lot in'],
+    [/\bplays a pivotal role in\b/gi, 'is important in'],
+    [/\bin today['’]s ever-evolving\b/gi, 'in today’s changing'],
+    [/\bserves as a testament to\b/gi, 'shows'],
+    [/\ba testament to\b/gi, 'proof of'],
+    [/\bin conclusion,?\s+/gi, 'In short, '],
+    [/\bat the end of the day,?\s+/gi, 'In the end, '],
+    [/\bfor the purpose of\b/gi, 'to'],
+    [/\bin order to\b/gi, 'to'],
+    [/\bdue to the fact that\b/gi, 'because'],
+    [/\bwith regard to\b/gi, 'about'],
+    [/\bin addition to\b/gi, 'besides'],
+    [/\bon the other hand,?\s*/gi, 'Still, '],
+    [/\bfurthermore,?\s*/gi, 'Also, '],
+    [/\bmoreover,?\s*/gi, 'Also, '],
+    [/\bnevertheless,?\s*/gi, 'Still, '],
+    [/\bconsequently,?\s*/gi, 'So, '],
+    [/\bsubsequently,?\s*/gi, 'Later, '],
+    [/\bhowever,?\s*/gi, 'But '],
+    [/\btherefore,?\s*/gi, 'So '],
+    [/\bthus,?\s*/gi, 'So '],
+    [/\badditionally,?\s*/gi, 'Also, '],
+    [/\balmost a century\b/gi, 'almost 100 years'],
+    [/\bnearly a century\b/gi, 'almost 100 years'],
+    [/\bbear truth to power\b/gi, 'report the truth'],
+    [/\bremains half-told\b/gi, 'is incomplete'],
+    [/\bessential pillars of\b/gi, 'central parts of'],
+    [/\binstitutional safety net\b/gi, 'workplace support'],
+    [/\bfragile protection\b/gi, 'weak protection'],
+    [/\blethal environments\b/gi, 'dangerous areas'],
+    [/\bin harm['’]s way\b/gi, 'in danger'],
+    [/\bin the shadows\b/gi, 'out of view'],
+    [/\bsingle lens\b/gi, 'narrow angle'],
+    [/\bbreaking barriers\b/gi, 'pushing past restrictions'],
+    [/\bnot a modern invention\b/gi, 'not new'],
+    [/\bnot a new phenomenon\b/gi, 'not new'],
+    [/\brequires more than\b/gi, 'takes more than'],
+    [/\bcaptured images\b/gi, 'took photographs'],
+    [/\bslipped into\b/gi, 'entered'],
+    [/\berupted\b/gi, 'began'],
+    [/\blargely barred\b/gi, 'mostly kept'],
+    [/\bofficial accreditation\b/gi, 'official press passes'],
+    [/\bseamless(ly)?\b/gi, (_, ly) => (ly ? 'smoothly' : 'smooth')],
+    [/\bmultifaceted\b/gi, 'complex'],
+    [/\bcomprehensive\b/gi, 'full'],
+    [/\bholistic\b/gi, 'broad'],
+    [/\brobust\b/gi, 'strong'],
+    [/\bpivotal\b/gi, 'key'],
+    [/\bintricate\b/gi, 'detailed'],
+    [/\bnumerous\b/gi, 'many'],
+    [/\bapproximately\b/gi, 'about'],
+    [/\butiliz(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' }[s.toLowerCase()])],
+    [/\bleverag(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' }[s.toLowerCase()])],
+    [/\bfacilitat(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'help', es: 'helps', ed: 'helped', ing: 'helping' }[s.toLowerCase()])],
+    [/\bdemonstrat(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'show', es: 'shows', ed: 'shown', ing: 'showing' }[s.toLowerCase()])],
+    [/\bemphasiz(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'stress', es: 'stresses', ed: 'stressed', ing: 'stressing' }[s.toLowerCase()])],
+    [/\bindividuals\b/gi, 'people'],
+    [/\bcommenc(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'start', es: 'starts', ed: 'started', ing: 'starting' }[s.toLowerCase()])],
+    [/\bembark(ed|ing)? on\b/gi, (_, s) => (s === 'ed' ? 'started' : s === 'ing' ? 'starting' : 'start')],
+    [/\bfoster(s|ed|ing)?\b/gi, (_, s) => ({ '': 'build', s: 'builds', ed: 'built', ing: 'building' }[(s || '').toLowerCase()])],
+    [/\bharness(es|ed|ing)?\b/gi, (_, s) => ({ '': 'use', es: 'uses', ed: 'used', ing: 'using' }[(s || '').toLowerCase()])],
+    [/\bdelv(e|es|ed|ing) into\b/gi, (_, s) => ({ e: 'look into', es: 'looks into', ed: 'looked into', ing: 'looking into' }[s.toLowerCase()])],
+    [/\bunderscor(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'highlight', es: 'highlights', ed: 'highlighted', ing: 'highlighting' }[s.toLowerCase()])],
+    [/\bobtain(s|ed|ing)?\b/gi, (_, s) => ({ '': 'get', s: 'gets', ed: 'got', ing: 'getting' }[(s || '').toLowerCase()])],
+    [/\bacquir(e|es|ed|ing)\b/gi, (_, s) => ({ e: 'get', es: 'gets', ed: 'got', ing: 'getting' }[s.toLowerCase()])],
+    [/\bprior to\b/gi, 'before'],
+    [/\bsubsequent to\b/gi, 'after'],
+    [/\bwithin\b/gi, 'in'],
+    [/\bwhilst\b/gi, 'while'],
+    [/\bamongst\b/gi, 'among'],
+    [/\bultimately,?\s*/gi, 'In the end, '],
+    [/\bmoving forward,?\s*/gi, 'From here, '],
+  ];
+
+  const KEYLESS_VARIATION_SWAPS = [
+    [/\boften\b/gi, 'frequently'],
+    [/\bimportant\b/gi, 'key'],
+    [/\bchanged\b/gi, 'shifted'],
+    [/\bfocused on\b/gi, 'centered on'],
+    [/\bshow\b/gi, 'point out'],
+    [/\bhelp\b/gi, 'support'],
+    [/\bstart\b/gi, 'begin'],
+    [/\bstarted\b/gi, 'began'],
+    [/\bmany\b/gi, 'a lot of'],
+  ];
+
+  const CONTRACTIONS = [
+    [/\bdo not\b/gi, "don't"],
+    [/\bdoes not\b/gi, "doesn't"],
+    [/\bdid not\b/gi, "didn't"],
+    [/\bcannot\b/gi, "can't"],
+    [/\bcan not\b/gi, "can't"],
+    [/\bwill not\b/gi, "won't"],
+    [/\bwould not\b/gi, "wouldn't"],
+    [/\bcould not\b/gi, "couldn't"],
+    [/\bshould not\b/gi, "shouldn't"],
+    [/\bis not\b/gi, "isn't"],
+    [/\bare not\b/gi, "aren't"],
+    [/\bwas not\b/gi, "wasn't"],
+    [/\bwere not\b/gi, "weren't"],
+    [/\bhave not\b/gi, "haven't"],
+    [/\bhas not\b/gi, "hasn't"],
+    [/\bhad not\b/gi, "hadn't"],
+    [/\bit is\b/gi, "it's"],
+    [/\bthat is\b/gi, "that's"],
+    [/\bthey are\b/gi, "they're"],
+  ];
 
   const AI_CLICHES = [
     'delve', 'delving', 'tapestry', 'multifaceted', 'underscore', 'underscores',
@@ -115,21 +218,24 @@
     themeBtn: $('themeBtn'),
     historyBtn: $('historyBtn'),
     historyCount: $('historyCount'),
+    engineGroup: $('engineGroup'),
+    translateSelect: $('translateSelect'),
     toneGroup: $('toneGroup'),
     strengthRange: $('strengthRange'),
     strengthLabel: $('strengthLabel'),
+    geminiModelGroup: $('geminiModelGroup'),
     modelQuickSelect: $('modelQuickSelect'),
-    twoPass: $('twoPass'),
+    usePipeline: $('usePipeline'),
     keepFacts: $('keepFacts'),
     keepFormatting: $('keepFormatting'),
-    matchLength: $('matchLength'),
+    useContractions: $('useContractions'),
+    advancedDetails: $('advancedDetails'),
     customPrompt: $('customPrompt'),
     tempRange: $('tempRange'),
     tempLabel: $('tempLabel'),
-    freqPenaltyRange: $('freqPenaltyRange'),
-    freqPenaltyLabel: $('freqPenaltyLabel'),
-    presPenaltyRange: $('presPenaltyRange'),
-    presPenaltyLabel: $('presPenaltyLabel'),
+    topPRange: $('topPRange'),
+    topPLabel: $('topPLabel'),
+    googleBridgeTopBtn: $('googleBridgeTopBtn'),
     alertBanner: $('alertBanner'),
     alertText: $('alertText'),
     alertAction: $('alertAction'),
@@ -156,9 +262,11 @@
     pipelineToggleBtn: $('pipelineToggleBtn'),
     pipelineFill: $('pipelineFill'),
     pipelineSteps: $('pipelineSteps'),
-    meaningStepText: $('meaningStepText'),
+    rewriteStepText: $('rewriteStepText'),
+    translateStepText: $('translateStepText'),
     outputText: $('outputText'),
     diffView: $('diffView'),
+    googleBridgeBtn: $('googleBridgeBtn'),
     copyBtn: $('copyBtn'),
     downloadBtn: $('downloadBtn'),
     humanizeBtn: $('humanizeBtn'),
@@ -189,19 +297,22 @@
   let state = {
     apiKey: '',
     keyStorage: 'cookie',
+    engine: 'keyless',
+    translatePath: 'de',
     model: DEFAULT_MODELS[0].id,
     models: loadCachedModels(),
-    tone: safeStorageGet(STORAGE.tone) || 'plain',
-    strength: Number(safeStorageGet(STORAGE.strength)) || 2,
+    tone: 'plain',
+    strength: 2,
     view: 'clean',
     lastInput: '',
-    lastNotes: '',
     lastOutput: '',
     controller: null,
     timerInterval: null,
     history: loadHistory(),
     toastTimer: null,
   };
+
+  // ---------- Storage & Cookie Helpers ----------
 
   function getCookiePath() {
     if (!window.location || !window.location.pathname) return '/';
@@ -215,12 +326,10 @@
       const parts = document.cookie ? document.cookie.split(';') : [];
       for (const raw of parts) {
         const part = raw.trim();
-        if (part.startsWith(target)) {
-          return decodeURIComponent(part.slice(target.length));
-        }
+        if (part.startsWith(target)) return decodeURIComponent(part.slice(target.length));
       }
     } catch {
-      // ignore cookie read errors
+      // ignore
     }
     return '';
   }
@@ -233,9 +342,7 @@
         `Path=${getCookiePath()}`,
         'SameSite=Strict',
       ];
-      if (window.location && window.location.protocol === 'https:') {
-        attrs.push('Secure');
-      }
+      if (window.location && window.location.protocol === 'https:') attrs.push('Secure');
       document.cookie = attrs.join('; ');
       return maxAgeSeconds <= 0 || getCookie(name) === value;
     } catch {
@@ -245,6 +352,22 @@
 
   function deleteCookie(name) {
     setCookie(name, '', 0);
+  }
+
+  function safeStorageGet(k, fallback = '') {
+    try {
+      return localStorage.getItem(k) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function safeStorageSet(k, v) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // ignore
+    }
   }
 
   function safeRemoveStorage(k) {
@@ -274,22 +397,18 @@
       safeStorageSet(STORAGE.keyMode, chosen);
       return { savedTo: chosen, fellBack: false };
     }
-
     if (chosen === 'cookie') {
-      const ok = setCookie(STORAGE.key, key);
-      if (ok) {
+      if (setCookie(STORAGE.key, key)) {
         safeRemoveStorage(STORAGE.key);
         state.keyStorage = 'cookie';
         safeStorageSet(STORAGE.keyMode, 'cookie');
         return { savedTo: 'cookie', fellBack: false };
       }
-      // Fallback for file:// or browsers blocking cookies
       safeStorageSet(STORAGE.key, key);
       state.keyStorage = 'localStorage';
       safeStorageSet(STORAGE.keyMode, 'localStorage');
       return { savedTo: 'localStorage', fellBack: true };
     }
-
     deleteCookie(STORAGE.key);
     safeStorageSet(STORAGE.key, key);
     state.keyStorage = 'localStorage';
@@ -304,46 +423,29 @@
   }
 
   function updateStorageHelp() {
-    if (!els.storageHelp || !els.keyStorageSelect) return;
     if (els.keyStorageSelect.value === 'cookie') {
       els.storageHelp.innerHTML = 'Scoped to this site path, expires in 30 days, uses <code>SameSite=Strict</code> and <code>Secure</code> on HTTPS.';
     } else {
-      els.storageHelp.innerHTML = 'Stored persistently in this browser\'s <code>localStorage</code> until you remove it or clear site data.';
-    }
-  }
-
-  function safeStorageGet(k, fallback = '') {
-    try {
-      return localStorage.getItem(k) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  function safeStorageSet(k, v) {
-    try {
-      localStorage.setItem(k, v);
-    } catch {
-      // Ignore storage quota errors in restricted modes
+      els.storageHelp.innerHTML = 'Stored persistently in this browser\'s <code>localStorage</code> until removed.';
     }
   }
 
   function loadCachedModels() {
     try {
-      const raw = localStorage.getItem(STORAGE.models);
+      const raw = safeStorageGet(STORAGE.models);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length) return parsed;
       }
     } catch {
-      // fallback
+      // ignore
     }
     return DEFAULT_MODELS.slice();
   }
 
   function loadHistory() {
     try {
-      const raw = localStorage.getItem(STORAGE.history);
+      const raw = safeStorageGet(STORAGE.history);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
@@ -359,30 +461,41 @@
     updateHistoryBadge();
   }
 
+  // ---------- Init & Events ----------
+
   function init() {
     const loaded = loadApiKey();
     state.apiKey = loaded.key;
     state.keyStorage = loaded.mode;
     state.model = safeStorageGet(STORAGE.model, DEFAULT_MODELS[0].id);
+    state.engine = safeStorageGet(STORAGE.engine, state.apiKey ? 'gemini' : 'keyless');
+    if (state.engine !== 'keyless' && state.engine !== 'gemini') state.engine = 'keyless';
+    state.translatePath = safeStorageGet(STORAGE.translate, 'de');
+    state.tone = safeStorageGet(STORAGE.tone, 'plain');
+    if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
+    state.strength = Number(safeStorageGet(STORAGE.strength)) || 2;
+    if (![1, 2, 3].includes(state.strength)) state.strength = 2;
 
     const savedTheme = safeStorageGet(STORAGE.theme);
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
 
-    if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
+    els.translateSelect.value = state.translatePath;
+    if (!els.translateSelect.value) {
+      els.translateSelect.value = 'de';
+      state.translatePath = 'de';
+    }
+
+    applyEngineUI(state.engine);
     applyToneUI(state.tone);
-    if (![1, 2, 3].includes(state.strength)) state.strength = 2;
     els.strengthRange.value = String(state.strength);
-    const initialStrength = STRENGTH_CONFIG[state.strength];
-    els.strengthLabel.textContent = initialStrength.label;
-    els.tempLabel.textContent = `Auto (${initialStrength.temp.toFixed(2)})`;
-    els.freqPenaltyRange.value = String(initialStrength.freq);
-    els.freqPenaltyLabel.textContent = initialStrength.freq.toFixed(2);
-    els.presPenaltyRange.value = String(initialStrength.pres);
-    els.presPenaltyLabel.textContent = initialStrength.pres.toFixed(2);
+    const cfg = STRENGTH_CONFIG[state.strength];
+    els.strengthLabel.textContent = cfg.label;
+    els.tempLabel.textContent = `Auto (${cfg.temp.toFixed(2)})`;
 
     renderModelOptions();
     updateKeyStatus();
+    updatePassIndicator();
     updateInputMetrics();
     updateHistoryBadge();
     bindEvents();
@@ -395,13 +508,28 @@
       safeStorageSet(STORAGE.theme, next);
     });
 
+    els.engineGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-engine]');
+      if (!btn) return;
+      state.engine = btn.dataset.engine;
+      safeStorageSet(STORAGE.engine, state.engine);
+      applyEngineUI(state.engine);
+      updatePassIndicator();
+    });
+
+    els.translateSelect.addEventListener('change', () => {
+      state.translatePath = els.translateSelect.value;
+      safeStorageSet(STORAGE.translate, state.translatePath);
+      updatePassIndicator();
+    });
+
     els.toneGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tone]');
       if (!btn) return;
       state.tone = btn.dataset.tone;
-      safeStorageSet(STORAGE.tone, state.tone);
       if (!TONE_GUIDES[state.tone]) state.tone = 'plain';
-    applyToneUI(state.tone);
+      safeStorageSet(STORAGE.tone, state.tone);
+      applyToneUI(state.tone);
     });
 
     els.strengthRange.addEventListener('input', () => {
@@ -412,10 +540,6 @@
       if (Number(els.tempRange.value) === 0) {
         els.tempLabel.textContent = `Auto (${cfg.temp.toFixed(2)})`;
       }
-      els.freqPenaltyRange.value = String(cfg.freq);
-      els.freqPenaltyLabel.textContent = cfg.freq.toFixed(2);
-      els.presPenaltyRange.value = String(cfg.pres);
-      els.presPenaltyLabel.textContent = cfg.pres.toFixed(2);
     });
 
     els.tempRange.addEventListener('input', () => {
@@ -424,12 +548,8 @@
       els.tempLabel.textContent = val === 0 ? `Auto (${cfg.temp.toFixed(2)})` : val.toFixed(2);
     });
 
-    els.freqPenaltyRange.addEventListener('input', () => {
-      els.freqPenaltyLabel.textContent = Number(els.freqPenaltyRange.value).toFixed(2);
-    });
-
-    els.presPenaltyRange.addEventListener('input', () => {
-      els.presPenaltyLabel.textContent = Number(els.presPenaltyRange.value).toFixed(2);
+    els.topPRange.addEventListener('input', () => {
+      els.topPLabel.textContent = Number(els.topPRange.value).toFixed(2);
     });
 
     els.modelQuickSelect.addEventListener('change', () => {
@@ -455,6 +575,16 @@
         e.preventDefault();
         runHumanize(false);
       }
+    });
+
+    els.outputText.addEventListener('input', () => {
+      state.lastOutput = els.outputText.textContent || '';
+      updateOutputMetrics();
+    });
+
+    els.pipelineToggleBtn.addEventListener('click', () => {
+      const collapsed = els.pipelineCard.classList.toggle('collapsed');
+      els.pipelineToggleBtn.textContent = collapsed ? 'Steps' : 'Hide';
     });
 
     els.sampleBtn.addEventListener('click', () => {
@@ -483,16 +613,6 @@
       els.inputText.focus();
     });
 
-    els.outputText.addEventListener('input', () => {
-      state.lastOutput = els.outputText.textContent || '';
-      updateOutputMetrics();
-    });
-
-    els.pipelineToggleBtn.addEventListener('click', () => {
-      const collapsed = els.pipelineCard.classList.toggle('collapsed');
-      els.pipelineToggleBtn.textContent = collapsed ? 'Steps' : 'Hide';
-    });
-
     document.querySelectorAll('.mini-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         state.view = tab.dataset.view;
@@ -504,6 +624,9 @@
         renderOutputView();
       });
     });
+
+    els.googleBridgeBtn.addEventListener('click', () => openGoogleTranslate(state.lastOutput || els.inputText.value));
+    els.googleBridgeTopBtn.addEventListener('click', () => openGoogleTranslate(state.lastOutput || els.inputText.value));
 
     els.copyBtn.addEventListener('click', async () => {
       if (!state.lastOutput) return;
@@ -550,19 +673,19 @@
       els.toggleKeyVisBtn.textContent = hidden ? 'Hide' : 'Show';
     });
 
+    els.keyStorageSelect.addEventListener('change', updateStorageHelp);
+
     els.clearKeyBtn.addEventListener('click', () => {
       clearApiKey();
       els.apiKeyInput.value = '';
       updateKeyStatus();
-      setSettingsFeedback('API key removed from cookie and localStorage.', 'ok');
+      setSettingsFeedback('Gemini API key removed from cookie and localStorage.', 'ok');
     });
-
-    els.keyStorageSelect.addEventListener('change', updateStorageHelp);
 
     els.refreshModelsBtn.addEventListener('click', async () => {
       const candidateKey = els.apiKeyInput.value.trim() || state.apiKey;
       if (!candidateKey) {
-        setSettingsFeedback('Enter a Groq API key first to load models.', 'err');
+        setSettingsFeedback('Enter a Gemini API key first to load models.', 'err');
         return;
       }
       await fetchAndCacheModels(candidateKey, true);
@@ -571,7 +694,7 @@
     els.testKeyBtn.addEventListener('click', async () => {
       const candidateKey = els.apiKeyInput.value.trim();
       if (!candidateKey) {
-        setSettingsFeedback('Please paste your Groq API key (starts with gsk_).', 'err');
+        setSettingsFeedback('Please paste your Gemini API key from Google AI Studio.', 'err');
         return;
       }
       els.testKeyBtn.disabled = true;
@@ -603,11 +726,7 @@
         const result = saveApiKey(candidateKey, selectedMode);
         els.keyStorageSelect.value = result.savedTo;
         updateStorageHelp();
-        if (result.fellBack) {
-          showToast('Saved to localStorage (cookies unavailable here)');
-        } else {
-          showToast(`Saved key in ${result.savedTo === 'cookie' ? 'cookie' : 'localStorage'}`);
-        }
+        showToast(result.fellBack ? 'Saved to localStorage (cookies unavailable)' : `Saved key in ${result.savedTo === 'cookie' ? 'cookie' : 'localStorage'}`);
       } else {
         state.keyStorage = selectedMode === 'localStorage' ? 'localStorage' : 'cookie';
         safeStorageSet(STORAGE.keyMode, state.keyStorage);
@@ -636,6 +755,17 @@
     });
   }
 
+  function applyEngineUI(engine) {
+    els.engineGroup.querySelectorAll('[data-engine]').forEach((btn) => {
+      const active = btn.dataset.engine === engine;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+    const isGemini = engine === 'gemini';
+    els.geminiModelGroup.classList.toggle('hidden', !isGemini);
+    els.rewriteStepText.textContent = isGemini ? 'Rewriting sentence by sentence' : 'Keyless rephrasing';
+  }
+
   function applyToneUI(tone) {
     els.toneGroup.querySelectorAll('[data-tone]').forEach((btn) => {
       const active = btn.dataset.tone === tone;
@@ -644,10 +774,17 @@
     });
   }
 
+  function updatePassIndicator() {
+    const transLabel = state.translatePath === 'none'
+      ? ''
+      : ` + MT (${['EN', ...state.translatePath.split(',').map((l) => l.toUpperCase()), 'EN'].join('→')})`;
+    els.passIndicator.textContent = `${state.engine === 'gemini' ? 'Gemini API' : 'Keyless'}${transLabel}`;
+  }
+
   function updateKeyStatus() {
     const hasKey = Boolean(state.apiKey);
     els.keyDot.classList.toggle('connected', hasKey);
-    els.keyBtnLabel.textContent = hasKey ? 'API Key Saved' : 'Add API Key';
+    els.keyBtnLabel.textContent = hasKey ? 'Gemini Key Saved' : 'Gemini Key';
   }
 
   function openSettings() {
@@ -668,7 +805,7 @@
 
   function commitSelectedModelFromModal() {
     if (els.modelSelect.value === '__custom__') {
-      const custom = els.customModelInput.value.trim();
+      const custom = els.customModelInput.value.trim().replace(/^models\//, '');
       if (custom) {
         state.model = custom;
         if (!state.models.some((m) => m.id === custom)) {
@@ -703,7 +840,6 @@
       customOpt.textContent = 'Custom model ID…';
       selectEl.appendChild(customOpt);
     };
-
     fill(els.modelQuickSelect);
     fill(els.modelSelect);
     syncModelSelects();
@@ -717,12 +853,11 @@
     els.customModelInput.classList.add('hidden');
   }
 
-  async function fetchAndCacheModels(apiKey, showFeedback) {
-    els.modelStatus.textContent = 'Loading models from Groq…';
-    const res = await fetch(`${GROQ_BASE}/models`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
+  // ---------- Gemini API ----------
 
+  async function fetchAndCacheModels(apiKey, showFeedback) {
+    els.modelStatus.textContent = 'Loading models from Gemini…';
+    const res = await fetch(`${GEMINI_BASE}/models?key=${encodeURIComponent(apiKey)}`);
     if (!res.ok) {
       const detail = await readErrorMessage(res);
       els.modelStatus.textContent = 'Could not load model list.';
@@ -731,39 +866,247 @@
     }
 
     const data = await res.json();
-    const rawList = Array.isArray(data.data) ? data.data : [];
+    const rawList = Array.isArray(data.models) ? data.models : [];
     const filtered = rawList
-      .map((m) => m.id)
-      .filter((id) => typeof id === 'string' && !NON_CHAT_PATTERNS.some((re) => re.test(id)));
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => ({
+        id: String(m.name || '').replace(/^models\//, ''),
+        label: m.displayName ? `${m.displayName} (${String(m.name || '').replace(/^models\//, '')})` : String(m.name || '').replace(/^models\//, ''),
+      }))
+      .filter((m) => m.id && /^gemini/i.test(m.id) && !NON_TEXT_MODEL_RE.test(m.id));
 
-    if (!filtered.length) {
-      throw new Error('No chat models returned for this API key.');
-    }
+    if (!filtered.length) throw new Error('No Gemini text models returned for this API key.');
 
     filtered.sort((a, b) => {
-      const ia = PREFERRED_ORDER.indexOf(a);
-      const ib = PREFERRED_ORDER.indexOf(b);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return a.localeCompare(b);
+      const score = (id) => {
+        if (/flash-lite/i.test(id)) return 1;
+        if (/flash/i.test(id)) return 0;
+        if (/pro/i.test(id)) return 2;
+        return 3;
+      };
+      const sa = score(a.id);
+      const sb = score(b.id);
+      if (sa !== sb) return sa - sb;
+      return b.id.localeCompare(a.id);
     });
 
-    state.models = filtered.map((id) => {
-      const known = DEFAULT_MODELS.find((d) => d.id === id);
-      return known ? known : { id, label: id };
-    });
-
+    state.models = filtered;
     if (!state.models.some((m) => m.id === state.model)) {
       state.model = state.models[0].id;
       safeStorageSet(STORAGE.model, state.model);
     }
-
     safeStorageSet(STORAGE.models, JSON.stringify(state.models));
     renderModelOptions();
-    els.modelStatus.textContent = `Loaded ${state.models.length} active models from your Groq account.`;
-    if (showFeedback) setSettingsFeedback(`Loaded ${state.models.length} models.`, 'ok');
+    els.modelStatus.textContent = `Loaded ${state.models.length} Gemini models from your account.`;
+    if (showFeedback) setSettingsFeedback(`Loaded ${state.models.length} Gemini models.`, 'ok');
   }
+
+  async function callGemini({ system, user, temperature, topP, signal }) {
+    const modelId = encodeURIComponent(state.model.replace(/^models\//, ''));
+    const url = `${GEMINI_BASE}/models/${modelId}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig: {
+          temperature,
+          topP,
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      const msg = await readErrorMessage(res);
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+    const data = await res.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts.map((p) => p.text || '').join('').trim();
+    return cleanModelOutput(text);
+  }
+
+  function cleanModelOutput(text) {
+    return text.replace(/<think>[\s\S]*?<\/think>\s*/gi, '').replace(/^<think>[\s\S]*$/i, '');
+  }
+
+  // ---------- Keyless Rephraser ----------
+
+  function preserveCase(match, replacement) {
+    if (!replacement) return replacement;
+    if (match === match.toUpperCase() && match.length > 1) return replacement.toUpperCase();
+    if (match[0] === match[0].toUpperCase()) return replacement[0].toUpperCase() + replacement.slice(1);
+    return replacement;
+  }
+
+  function localRephraseText(text, strength, isVariation) {
+    const keepMd = Boolean(els.keepFormatting.checked);
+    const lines = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const outParas = [];
+
+    for (const rawBlock of lines) {
+      let block = rawBlock;
+      if (!keepMd) {
+        if (CLICHE_HEADING_RE.test(block)) {
+          CLICHE_HEADING_RE.lastIndex = 0;
+          continue;
+        }
+        CLICHE_HEADING_RE.lastIndex = 0;
+        block = block.replace(/^#{1,6}\s+/gm, '');
+      }
+
+      // Flatten em-dashes and AI contrast markers cleanly
+      block = block.replace(/\s*—\s*/g, ', ');
+      block = block.replace(/\bnot only\s+([^,.;!?]+?),?\s+but(?:\s+also)?\s+/gi, '$1 and also ');
+      block = block.replace(/\bnot just\s+([^,.;!?]+?),?\s+but\s+/gi, '$1 and ');
+
+      for (const [re, rep] of KEYLESS_PHRASES) {
+        block = block.replace(re, (...args) => {
+          const matched = args[0];
+          const val = typeof rep === 'function' ? rep(...args) : rep;
+          return preserveCase(matched, val);
+        });
+      }
+
+      if (strength >= 2 && els.useContractions.checked && state.tone !== 'academic') {
+        for (const [re, rep] of CONTRACTIONS) {
+          block = block.replace(re, (m) => preserveCase(m, rep));
+        }
+      }
+
+      if (strength >= 3 || isVariation) {
+        for (const [re, rep] of KEYLESS_VARIATION_SWAPS) {
+          block = block.replace(re, (m) => preserveCase(m, rep));
+        }
+      }
+
+      block = block
+        .replace(/\s{2,}/g, ' ')
+        .replace(/\s+([,.;!?])/g, '$1')
+        .replace(/([.!?]\s+)([a-z])/g, (_, p, c) => p + c.toUpperCase())
+        .replace(/,\s*,+/g, ',')
+        .replace(/,\s*\./g, '.')
+        .trim();
+
+      if (block) block = block[0].toUpperCase() + block.slice(1);
+      if (block) outParas.push(block);
+    }
+
+    return outParas.join('\n\n');
+  }
+
+  // ---------- Keyless Round-Trip Translation (MyMemory) ----------
+
+  function decodeHtmlEntities(str) {
+    const el = document.createElement('textarea');
+    el.innerHTML = str;
+    return el.value;
+  }
+
+  function chunkForMT(text, maxChars = 360) {
+    const sentences = splitParagraphSentencesOnly(text);
+    const chunks = [];
+    let current = '';
+
+    for (const s of sentences) {
+      if (s.length > maxChars) {
+        if (current) {
+          chunks.push(current.trim());
+          current = '';
+        }
+        const words = s.split(/\s+/);
+        let piece = '';
+        for (const w of words) {
+          if ((piece + ' ' + w).trim().length > maxChars) {
+            if (piece) chunks.push(piece.trim());
+            piece = w;
+          } else {
+            piece = (piece + ' ' + w).trim();
+          }
+        }
+        if (piece) chunks.push(piece.trim());
+        continue;
+      }
+
+      if ((current + ' ' + s).trim().length > maxChars) {
+        if (current) chunks.push(current.trim());
+        current = s;
+      } else {
+        current = (current + ' ' + s).trim();
+      }
+    }
+    if (current) chunks.push(current.trim());
+    return chunks.length ? chunks : [text];
+  }
+
+  async function translateChunkMyMemory(text, from, to, signal) {
+    const url = `${MYMEMORY_BASE}?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(from)}|${encodeURIComponent(to)}`;
+    const res = await fetch(url, { signal });
+    if (!res.ok) {
+      throw new Error(`Translation service returned HTTP ${res.status}. Try again or use the G-Translate button.`);
+    }
+    const data = await res.json();
+    if (data.quotaFinished) {
+      throw new Error('Free MyMemory daily quota reached. Use the G-Translate button to back-translate via Google Translate for free.');
+    }
+    if (Number(data.responseStatus) && Number(data.responseStatus) !== 200) {
+      throw new Error(data.responseDetails || 'Translation failed. Try a shorter passage or G-Translate.');
+    }
+    const raw = data?.responseData?.translatedText;
+    if (!raw) throw new Error('Translation service returned empty text.');
+    return decodeHtmlEntities(raw).trim();
+  }
+
+  async function roundTripTranslate(text, pivotPath, signal, onProgress) {
+    const pivots = pivotPath.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!pivots.length) return text;
+    const chain = ['en', ...pivots, 'en'];
+    const paragraphs = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    let currentParas = paragraphs.slice();
+
+    for (let hop = 0; hop < chain.length - 1; hop++) {
+      const from = chain[hop];
+      const to = chain[hop + 1];
+      const hopLabel = `${from.toUpperCase()} → ${to.toUpperCase()}`;
+      const nextParas = [];
+
+      for (let i = 0; i < currentParas.length; i++) {
+        onProgress(hop, chain.length - 1, hopLabel, i + 1, currentParas.length);
+        const chunks = chunkForMT(currentParas[i], 360);
+        const translatedChunks = [];
+        for (const chunk of chunks) {
+          const t = await translateChunkMyMemory(chunk, from, to, signal);
+          translatedChunks.push(t);
+        }
+        nextParas.push(translatedChunks.join(' ').replace(/\s{2,}/g, ' ').trim());
+      }
+      currentParas = nextParas;
+    }
+
+    return currentParas.join('\n\n');
+  }
+
+  function openGoogleTranslate(text) {
+    const clean = (text || '').trim();
+    if (!clean) {
+      showAlert('Enter or generate some text first.', 'info');
+      return;
+    }
+    const firstPivot = state.translatePath === 'none' ? 'de' : state.translatePath.split(',')[0];
+    const encoded = encodeURIComponent(clean);
+    if (encoded.length <= 1800) {
+      window.open(`https://translate.google.com/?sl=en&tl=${encodeURIComponent(firstPivot)}&text=${encoded}&op=translate`, '_blank', 'noopener');
+      showToast(`Opened Google Translate (EN → ${LANG_NAMES[firstPivot] || firstPivot.toUpperCase()})`);
+    } else {
+      navigator.clipboard?.writeText(clean).catch(() => {});
+      window.open(`https://translate.google.com/?sl=en&tl=${encodeURIComponent(firstPivot)}&op=translate`, '_blank', 'noopener');
+      showToast('Copied text — paste it into Google Translate');
+    }
+  }
+
+  // ---------- Pipeline UI Helpers ----------
 
   function formatTimer(seconds) {
     const m = Math.floor(seconds / 60);
@@ -793,13 +1136,13 @@
     els.pipelineCard.classList.remove('hidden', 'collapsed');
     els.pipelineIcon.className = 'pipeline-icon';
     els.pipelineTitle.textContent = 'Working on your text…';
-    els.pipelineSub.textContent = 'Starting 6-step pipeline';
+    els.pipelineSub.textContent = 'Starting pipeline';
     els.pipelineFill.style.width = '6%';
     els.pipelineToggleBtn.classList.add('hidden');
-    els.meaningStepText.textContent = 'Keeping your meaning';
-    els.pipelineSteps.querySelectorAll('.p-step').forEach((el) => {
-      el.classList.remove('active', 'done', 'warn');
-    });
+    els.translateStepText.textContent = state.translatePath === 'none'
+      ? 'Translation skipped'
+      : `Translating (${['EN', ...state.translatePath.split(',').map((l) => l.toUpperCase()), 'EN'].join('→')})`;
+    els.pipelineSteps.querySelectorAll('.p-step').forEach((el) => el.classList.remove('active', 'done', 'warn'));
   }
 
   function setPipelineStep(stepKey, status, subText, fillPct) {
@@ -812,45 +1155,43 @@
     if (typeof fillPct === 'number') els.pipelineFill.style.width = `${Math.max(0, Math.min(100, fillPct))}%`;
   }
 
+  // ---------- Sentence Splitting & Verification ----------
+
+  function splitParagraphSentencesOnly(block) {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const seg = new Intl.Segmenter('en', { granularity: 'sentence' });
+      return Array.from(seg.segment(block), (x) => x.segment.trim()).filter(Boolean);
+    }
+    return block.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) || [block];
+  }
+
   function splitParagraphsAndSentences(text) {
     const lines = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
     const keepMd = Boolean(els.keepFormatting && els.keepFormatting.checked);
     const paragraphs = [];
 
     for (const block of lines) {
-      const cleanBlock = keepMd ? block : block.replace(/^#{1,6}\s+.*$/gm, (line) => line.replace(/^#{1,6}\s+/, '')).trim();
+      const cleanBlock = keepMd ? block : block.replace(/^#{1,6}\s+.*$/gm, (l) => l.replace(/^#{1,6}\s+/, '')).trim();
       if (!cleanBlock) continue;
       if (!keepMd && CLICHE_HEADING_RE.test(`## ${cleanBlock}`)) {
         CLICHE_HEADING_RE.lastIndex = 0;
         if (countWords(cleanBlock) <= 6) continue;
       }
       CLICHE_HEADING_RE.lastIndex = 0;
-
-      let sentences = [];
-      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
-        const seg = new Intl.Segmenter('en', { granularity: 'sentence' });
-        sentences = Array.from(seg.segment(cleanBlock), (x) => x.segment.trim()).filter(Boolean);
-      } else {
-        sentences = cleanBlock.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) || [cleanBlock];
-      }
+      const sentences = splitParagraphSentencesOnly(cleanBlock);
       if (sentences.length) paragraphs.push(sentences);
     }
     return paragraphs;
   }
 
   function parseNumberedSentences(output, fallbackSentences) {
-    const lines = output
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
+    const lines = output.split('\n').map((l) => l.trim()).filter(Boolean);
     const parsed = [];
     for (const line of lines) {
       const match = line.match(/^(?:\[\d+\][.):\-]?|\d+[.):\-])\s+(.+)$/);
       if (match) parsed.push(match[1].trim());
     }
-    if (parsed.length >= Math.max(1, fallbackSentences.length - 1)) {
-      return parsed;
-    }
+    if (parsed.length >= Math.max(1, fallbackSentences.length - 1)) return parsed;
     const plain = output.replace(/\n+/g, ' ').trim();
     return plain ? [plain] : fallbackSentences;
   }
@@ -861,96 +1202,59 @@
     return { ok: missing.length === 0, missing, totalNums: origNums.length };
   }
 
-  async function callGroqComplete({ system, user, temperature, frequency_penalty = 0.2, presence_penalty = 0.15, signal }) {
-    const res = await fetch(`${GROQ_BASE}/chat/completions`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${state.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: state.model,
-        stream: false,
-        temperature,
-        frequency_penalty,
-        presence_penalty,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const msg = await readErrorMessage(res);
-      throw Object.assign(new Error(msg), { status: res.status });
+  function postProcessOutput(text) {
+    let cleaned = cleanModelOutput(text).trim();
+    if (!els.keepFormatting.checked) {
+      cleaned = cleaned
+        .replace(CLICHE_HEADING_RE, '')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
     }
-    const data = await res.json();
-    return cleanModelOutput(data.choices?.[0]?.message?.content || '').trim();
+    return cleaned.replace(/\s+([,.;!?])/g, '$1');
   }
+
+  // ---------- Gemini Prompts ----------
 
   function buildSentenceRewritePrompt() {
     const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
     const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
+    const custom = els.customPrompt.value.trim();
     return [
       'Paraphrase each numbered sentence individually into ordinary, plain, literal English.',
       `Tone: ${toneGuide}`,
       `Intensity: ${strength.guide}`,
-      'Important style rules:',
       '- Keep the exact same meaning, facts, names, dates, and numbers.',
-      '- Do NOT make it poetic, dramatic, or punchy. Avoid metaphors and dramatic verbs like "in the shadows", "in harm\'s way", "erupted", "slipped into", "captured images", "single lens", "breaking barriers", "legacy", "navigate", "pivotal", "delve", "underscore", "testament".',
-      '- Use ordinary everyday phrasing and verbs: "began", "remained", "went to", "focused on", "taking photographs", "not granted official press passes", "official newspaper dispatches", "the civilian side to a war", "almost 100 years".',
-      '- Natural passive voice ("were not granted X by Y") and slightly plain, matter-of-fact wording are GOOD. Do NOT over-polish into snappy copywriting.',
-      '- Do NOT add em-dashes, colons before lists, "not only… but", "not just… but", or extra sentences that were not in the input.',
-      '- Output ONLY the numbered lines matching the input format: [1] ..., [2] ..., etc.',
-    ].join('\n');
+      '- Do NOT make it poetic, dramatic, or punchy. Avoid metaphors like "in the shadows", "in harm\'s way", "erupted", "slipped into", "captured images", "single lens", "breaking barriers", "legacy", "pivotal", "delve", "underscore", "testament".',
+      '- Natural passive voice and simple everyday phrasing ("began", "remained", "went to", "taking photographs", "not granted official press passes", "almost 100 years") are good.',
+      '- Do NOT use em-dashes, colons before lists, "not only… but", or "not just… but".',
+      custom ? `- Extra instruction: ${custom}` : '',
+      '- Output ONLY numbered lines matching the input: [1] ..., [2] ..., etc.',
+    ].filter(Boolean).join('\n');
   }
 
   function buildMergeReshapePrompt() {
     const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
     return [
-      'Lightly merge and reshape these rewritten sentences into one smooth, natural plain-English paragraph.',
+      'Lightly merge and reshape these rewritten sentences into one smooth plain-English paragraph.',
       `Tone: ${toneGuide}`,
-      'Rules:',
-      '- Where two adjacent sentences naturally belong together, join them with ordinary connectors like "with [noun] [verb]-ing", "while", "where", "and", or "so".',
-      '- Slightly shift word order or swap stiff phrases for everyday wording (keep passive or plain clauses when they sound unforced, e.g., "with their words not usually published in...").',
-      '- Use simple list phrasing naturally ("as nurses or undercover writers or as correspondents") instead of overly slick poetic triplets.',
-      '- Keep EVERY fact, name, organization, year, and number accurately. Do NOT add new claims or poetic closing lines.',
-      '- No em-dashes, no "not just/only… but", no markdown headings, no metaphors like "in the shadows" or "harm\'s way".',
+      '- Join closely related adjacent sentences using ordinary connectors like "with [noun] [verb]-ing", "while", "where", "and", or "so".',
+      '- Keep EVERY fact, name, organization, year, and number accurately.',
+      '- No em-dashes, no "not just/only… but", no markdown headings, no poetic metaphors.',
       '- Output ONLY the finished paragraph with no numbering, quotes, or commentary.',
     ].join('\n');
-  }
-
-  function buildDirectPrompt(isVariation) {
-    const toneGuide = TONE_GUIDES[state.tone] || TONE_GUIDES.plain;
-    const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
-    const rules = [
-      'Paraphrase the text below into plain, ordinary, literal English.',
-      `Tone: ${toneGuide}`,
-      `Intensity: ${strength.guide}`,
-      'Avoid poetic/dramatic AI phrasing, em-dashes, "not only/just… but", and cliché headings.',
-      'Prefer ordinary wording, plain verbs, and natural clause flow ("with X doing Y", passive voice where natural).',
-    ];
-    if (els.keepFacts.checked) rules.push('Keep every fact, name, number, and date intact.');
-    if (!els.keepFormatting.checked) rules.push('Output plain prose with paragraph breaks only (no ## markdown headings).');
-    if (els.matchLength.checked) rules.push('Keep total length close to the original.');
-    const custom = els.customPrompt.value.trim();
-    if (custom) rules.push(`Extra instruction: ${custom}`);
-    if (isVariation) rules.push('Use noticeably different wording and clause phrasing than a standard attempt.');
-    rules.push('Output ONLY the rewritten text.');
-    return rules.join('\n');
   }
 
   function getSamplingParams(isVariation) {
     const strength = STRENGTH_CONFIG[state.strength] || STRENGTH_CONFIG[2];
     const manualTemp = Number(els.tempRange.value);
     const baseTemp = manualTemp > 0 ? manualTemp : strength.temp;
-    const temperature = Math.min(1.3, Math.max(0.25, Number((baseTemp + (isVariation ? 0.1 : 0)).toFixed(2))));
-    const frequency_penalty = Math.min(0.9, Number((Number(els.freqPenaltyRange.value) + (isVariation ? 0.05 : 0)).toFixed(2)));
-    const presence_penalty = Math.min(0.9, Number((Number(els.presPenaltyRange.value) + (isVariation ? 0.05 : 0)).toFixed(2)));
-    return { temperature, frequency_penalty, presence_penalty };
+    const temperature = Math.min(1.4, Math.max(0.2, Number((baseTemp + (isVariation ? 0.1 : 0)).toFixed(2))));
+    const topP = Number(els.topPRange.value) || 0.95;
+    return { temperature, topP };
   }
+
+  // ---------- Main Execution ----------
 
   async function runHumanize(isVariation) {
     hideAlert();
@@ -962,17 +1266,19 @@
       return;
     }
 
-    if (!state.apiKey) {
-      showAlert('Add your free Groq API key to start humanizing.', 'error', 'Add key', openSettings);
+    if (state.engine === 'gemini' && !state.apiKey) {
+      showAlert('Add your free Gemini API key, or switch Engine to "Keyless (No API Key)".', 'error', 'Add key', openSettings);
       openSettings();
       return;
     }
 
-    const usePipeline = Boolean(els.twoPass && els.twoPass.checked);
+    const usePipeline = Boolean(els.usePipeline.checked);
+    const doTranslate = state.translatePath !== 'none';
     const sampling = getSamplingParams(isVariation);
 
     if (state.controller) state.controller.abort();
     state.controller = new AbortController();
+    const signal = state.controller.signal;
     state.lastInput = input;
     state.lastOutput = '';
 
@@ -984,294 +1290,163 @@
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
     els.outputTellsBar.classList.add('hidden');
+    resetPipelineUI();
 
     const startTime = performance.now();
     startPipelineTimer(startTime);
 
     try {
-      if (usePipeline) {
-        await runSixStepPipeline(input, sampling, isVariation, startTime);
+      // Step 1: Read & parse
+      setPipelineStep('1', 'active', 'Splitting into paragraphs and sentences…', 10);
+      const paragraphs = splitParagraphsAndSentences(input);
+      const totalSentences = paragraphs.reduce((acc, p) => acc + p.length, 0);
+      await new Promise((r) => setTimeout(r, 90));
+      setPipelineStep('1', 'done', `Found ${paragraphs.length} paragraph${paragraphs.length === 1 ? '' : 's'}, ${totalSentences} sentence${totalSentences === 1 ? '' : 's'}`, 16);
+
+      // Step 2 & Step 3: Rephrase & reshape
+      let draft = '';
+      if (state.engine === 'gemini') {
+        if (usePipeline) {
+          setPipelineStep('2', 'active', `Rewriting paragraph 1 of ${paragraphs.length} with Gemini…`, 22);
+          const rewrittenParas = [];
+          const s2Prompt = buildSentenceRewritePrompt() + (isVariation ? '\nChoose different plain phrasing than a typical rewrite.' : '');
+          for (let i = 0; i < paragraphs.length; i++) {
+            const sents = paragraphs[i];
+            const numbered = sents.map((s, idx) => `[${idx + 1}] ${s}`).join('\n');
+            setPipelineStep('2', 'active', `Gemini rewriting paragraph ${i + 1} of ${paragraphs.length}…`, 20 + Math.round(((i + 0.5) / paragraphs.length) * 24));
+            const resp = await callGemini({
+              system: s2Prompt,
+              user: numbered,
+              temperature: sampling.temperature,
+              topP: sampling.topP,
+              signal,
+            });
+            rewrittenParas.push(parseNumberedSentences(resp, sents));
+          }
+          setPipelineStep('2', 'done', 'Sentences rewritten with Gemini', 45);
+
+          setPipelineStep('3', 'active', 'Merging and reshaping sentences…', 48);
+          const merged = [];
+          const s3Prompt = buildMergeReshapePrompt();
+          for (let i = 0; i < rewrittenParas.length; i++) {
+            const sents = rewrittenParas[i];
+            if (sents.length <= 1 && countWords(sents[0] || '') <= 16) {
+              merged.push(sents.join(' '));
+              continue;
+            }
+            const resp = await callGemini({
+              system: s3Prompt,
+              user: sents.join(' '),
+              temperature: Math.min(1.0, sampling.temperature + 0.05),
+              topP: sampling.topP,
+              signal,
+            });
+            merged.push(postProcessOutput(resp || sents.join(' ')));
+          }
+          draft = merged.filter(Boolean).join('\n\n');
+          setPipelineStep('3', 'done', 'Reshaped paragraphs', 58);
+        } else {
+          setPipelineStep('2', 'active', 'Rewriting with Gemini…', 30);
+          draft = await callGemini({
+            system: buildSentenceRewritePrompt().replace('numbered sentence individually', 'passage').replace(/Output ONLY numbered lines[\s\S]*$/, 'Output ONLY the final plain-English text.'),
+            user: input,
+            temperature: sampling.temperature,
+            topP: sampling.topP,
+            signal,
+          });
+          setPipelineStep('2', 'done', 'Rewritten with Gemini', 50);
+          setPipelineStep('3', 'done', 'Kept clean paragraph flow', 58);
+        }
       } else {
-        els.pipelineCard.classList.add('hidden');
-        await runDirectStream(input, sampling, isVariation, startTime);
+        setPipelineStep('2', 'active', 'Applying keyless phrase & structure rewrites…', 28);
+        draft = localRephraseText(input, state.strength, isVariation);
+        await new Promise((r) => setTimeout(r, 120));
+        setPipelineStep('2', 'done', 'Keyless rephrase complete', 44);
+        setPipelineStep('3', 'active', 'Checking flow and punctuation…', 52);
+        draft = postProcessOutput(draft);
+        await new Promise((r) => setTimeout(r, 80));
+        setPipelineStep('3', 'done', 'Flow cleaned', 58);
       }
+
+      // Step 4: Keyless Round-trip MT (MyMemory)
+      let translatedOk = true;
+      if (doTranslate) {
+        try {
+          draft = await roundTripTranslate(draft, state.translatePath, signal, (hop, totalHops, label, paraIdx, totalParas) => {
+            const pct = 58 + Math.round(((hop + (paraIdx - 0.5) / totalParas) / totalHops) * 28);
+            setPipelineStep('4', 'active', `Translating ${label} (para ${paraIdx}/${totalParas})…`, pct);
+          });
+          draft = postProcessOutput(draft);
+          setPipelineStep('4', 'done', 'Round-trip translation finished', 88);
+        } catch (mtErr) {
+          if (mtErr.name === 'AbortError') throw mtErr;
+          translatedOk = false;
+          setPipelineStep('4', 'warn', mtErr.message, 88);
+          showAlert(`${mtErr.message} Kept the rephrased text below.`, 'info', 'Open G-Translate', () => openGoogleTranslate(draft));
+        }
+      } else {
+        setPipelineStep('4', 'done', 'Round-trip translation off', 88);
+      }
+
+      // Step 5: Verify meaning + AI tells
+      setPipelineStep('5', 'active', 'Checking numbers, facts, and AI tells…', 94);
+      const meaning = checkMeaningPreserved(input, draft);
+      const tells = detectAITells(draft);
+      if (meaning.ok && tells.total === 0) {
+        setPipelineStep('5', 'done', 'Facts intact, 0 structural tells flagged', 96);
+      } else if (!meaning.ok) {
+        setPipelineStep('5', 'warn', `Check missing numbers: ${meaning.missing.join(', ')}`, 96);
+      } else {
+        setPipelineStep('5', 'done', `Checked (${tells.total} minor tell${tells.total === 1 ? '' : 's'} flagged)`, 96);
+      }
+
+      // Step 6: Finish
+      draft = postProcessOutput(draft);
+      setPipelineStep('6', 'done', 'Your humanized text is ready', 100);
+
+      const elapsedSec = (performance.now() - startTime) / 1000;
+      stopPipelineTimer(elapsedSec);
+      els.pipelineIcon.className = 'pipeline-icon done';
+      els.pipelineTitle.textContent = translatedOk ? 'Ready' : 'Ready (without MT)';
+      els.pipelineSub.textContent = 'Click any sentence below to edit before copying';
+      els.pipelineToggleBtn.classList.remove('hidden');
+      els.pipelineToggleBtn.textContent = 'Hide';
+
+      state.lastOutput = draft;
+      els.outputText.textContent = draft;
+      els.outputText.classList.remove('hidden');
+      els.genTime.textContent = `${elapsedSec.toFixed(1)}s`;
+      els.genTime.classList.remove('hidden');
+
+      updateOutputMetrics();
+      renderOutputView();
+      addHistoryEntry(input, state.lastOutput);
+      els.retryBtn.classList.remove('hidden');
+      els.copyBtn.disabled = false;
+      els.downloadBtn.disabled = false;
+      els.googleBridgeBtn.disabled = false;
     } catch (err) {
       stopPipelineTimer();
       if (err.name === 'AbortError') {
-        showToast('Generation stopped');
+        showToast('Stopped');
         els.pipelineIcon.className = 'pipeline-icon stopped';
         els.pipelineTitle.textContent = 'Stopped';
         els.pipelineSub.textContent = 'Cancelled before finishing';
-        if (state.lastOutput) {
-          els.outputText.classList.remove('hidden');
-          els.copyBtn.disabled = false;
-          els.downloadBtn.disabled = false;
-          els.retryBtn.classList.remove('hidden');
-        } else {
-          clearOutputIfEmpty();
-        }
-      } else if (err.status === 401) {
-        showAlert(`Invalid API key: ${err.message}`, 'error', 'Update key', openSettings);
+        if (!state.lastOutput) clearOutputIfEmpty();
+      } else if (err.status === 400 || err.status === 403 || /api key/i.test(err.message || '')) {
+        showAlert(`Gemini API error: ${err.message}`, 'error', 'Update key', openSettings);
         clearOutputIfEmpty();
       } else if (err.status === 404 || /model/i.test(err.message || '')) {
-        showAlert(`${err.message} Try picking another model in Settings.`, 'error', 'Open settings', openSettings);
+        showAlert(`${err.message} Click Refresh list in Settings to load your active Gemini models.`, 'error', 'Open settings', openSettings);
         clearOutputIfEmpty();
       } else {
         showAlert(`Error: ${err.message || 'Check your internet connection.'}`, 'error');
         clearOutputIfEmpty();
       }
     } finally {
-      els.outputText.classList.remove('streaming');
       setGenerating(false);
       state.controller = null;
     }
-  }
-
-  async function runSixStepPipeline(input, sampling, isVariation, startTime) {
-    const signal = state.controller.signal;
-    const custom = els.customPrompt.value.trim();
-    resetPipelineUI();
-    els.passIndicator.textContent = '6-step pipeline → Groq API';
-
-    // Step 1: Reading your text
-    setPipelineStep('1', 'active', 'Splitting into paragraphs and sentences…', 10);
-    const paragraphs = splitParagraphsAndSentences(input);
-    const totalSentences = paragraphs.reduce((acc, p) => acc + p.length, 0);
-    await new Promise((r) => setTimeout(r, 120));
-    setPipelineStep('1', 'done', `Found ${paragraphs.length} paragraph${paragraphs.length === 1 ? '' : 's'}, ${totalSentences} sentence${totalSentences === 1 ? '' : 's'}`, 18);
-
-    // Step 2: Rewriting sentence by sentence
-    setPipelineStep('2', 'active', `Rewriting paragraph 1 of ${paragraphs.length}…`, 25);
-    const rewrittenParagraphs = [];
-    const s2Prompt = buildSentenceRewritePrompt() + (custom ? `\nExtra instruction: ${custom}` : '') + (isVariation ? '\nChoose different everyday phrasing than a typical rewrite.' : '');
-
-    for (let i = 0; i < paragraphs.length; i++) {
-      const sents = paragraphs[i];
-      const numbered = sents.map((s, idx) => `[${idx + 1}] ${s}`).join('\n');
-      setPipelineStep('2', 'active', `Rewriting paragraph ${i + 1} of ${paragraphs.length}…`, 20 + Math.round(((i + 0.5) / paragraphs.length) * 30));
-      const resp = await callGroqComplete({
-        system: s2Prompt,
-        user: numbered,
-        temperature: sampling.temperature,
-        frequency_penalty: sampling.frequency_penalty,
-        presence_penalty: sampling.presence_penalty,
-        signal,
-      });
-      const parsed = parseNumberedSentences(resp, sents);
-      rewrittenParagraphs.push(parsed);
-    }
-    setPipelineStep('2', 'done', 'Sentences rewritten in plain wording', 52);
-
-    // Step 3: Merging and reshaping sentences
-    setPipelineStep('3', 'active', 'Merging and reshaping clauses…', 58);
-    const reshapedParagraphs = [];
-    const s3Prompt = buildMergeReshapePrompt() + (custom ? `\nExtra instruction: ${custom}` : '');
-    for (let i = 0; i < rewrittenParagraphs.length; i++) {
-      const sents = rewrittenParagraphs[i];
-      if (sents.length <= 1 && countWords(sents[0] || '') <= 16) {
-        reshapedParagraphs.push(sents.join(' '));
-        continue;
-      }
-      setPipelineStep('3', 'active', `Reshaping paragraph ${i + 1} of ${rewrittenParagraphs.length}…`, 56 + Math.round(((i + 0.5) / rewrittenParagraphs.length) * 18));
-      const resp = await callGroqComplete({
-        system: s3Prompt,
-        user: sents.join(' '),
-        temperature: Math.min(0.95, sampling.temperature + 0.05),
-        frequency_penalty: sampling.frequency_penalty,
-        presence_penalty: sampling.presence_penalty,
-        signal,
-      });
-      reshapedParagraphs.push(postProcessOutput(resp || sents.join(' ')));
-    }
-    let assembled = reshapedParagraphs.filter(Boolean).join('\n\n');
-    setPipelineStep('3', 'done', 'Sentences merged and reshaped', 76);
-
-    // Step 4: Keeping your meaning (local verification)
-    setPipelineStep('meaning', 'active', 'Checking numbers, dates, and meaning…', 82);
-    const meaning = checkMeaningPreserved(input, assembled);
-    if (meaning.ok) {
-      els.meaningStepText.textContent = meaning.totalNums ? `Keeping your meaning (${meaning.totalNums} numbers kept)` : 'Keeping your meaning';
-      setPipelineStep('meaning', 'done', 'Meaning and facts verified', 84);
-    } else {
-      els.meaningStepText.textContent = `Check missing: ${meaning.missing.join(', ')}`;
-      setPipelineStep('meaning', 'warn', `Check missing numbers: ${meaning.missing.join(', ')}`, 84);
-    }
-
-    // Step 5: Checking it reads human
-    setPipelineStep('4', 'active', 'Scanning for remaining AI patterns…', 88);
-    const check = detectAITells(assembled);
-    if (check.total > 0) {
-      setPipelineStep('4', 'active', `Flattening ${check.total} flagged tell${check.total === 1 ? '' : 's'}…`, 91);
-      const fixed = await runRepairPass(assembled, check.breakdown, sampling, signal);
-      if (fixed && detectAITells(fixed).total <= check.total) {
-        assembled = fixed;
-      }
-    }
-    setPipelineStep('4', 'done', 'Checked phrasing and rhythm', 94);
-
-    // Step 6: Polishing the final version
-    setPipelineStep('5', 'active', 'Polishing final spacing and text…', 97);
-    assembled = postProcessOutput(assembled);
-    await new Promise((r) => setTimeout(r, 80));
-    setPipelineStep('5', 'done', 'Polished', 99);
-    setPipelineStep('6', 'done', 'Your humanized text is ready', 100);
-
-    const elapsedSec = (performance.now() - startTime) / 1000;
-    stopPipelineTimer(elapsedSec);
-    els.pipelineIcon.className = 'pipeline-icon done';
-    els.pipelineTitle.textContent = 'Ready';
-    els.pipelineSub.textContent = 'Your humanized text is ready (click any sentence to edit)';
-    els.pipelineToggleBtn.classList.remove('hidden');
-    els.pipelineToggleBtn.textContent = 'Hide';
-
-    state.lastOutput = assembled;
-    els.outputText.textContent = assembled;
-    els.outputText.classList.remove('hidden');
-    els.genTime.textContent = `${elapsedSec.toFixed(1)}s`;
-    els.genTime.classList.remove('hidden');
-
-    updateOutputMetrics();
-    renderOutputView();
-    addHistoryEntry(input, state.lastOutput);
-    els.retryBtn.classList.remove('hidden');
-    els.copyBtn.disabled = false;
-    els.downloadBtn.disabled = false;
-  }
-
-  async function runDirectStream(input, sampling, isVariation, startTime) {
-    const signal = state.controller.signal;
-    els.passIndicator.textContent = 'Direct stream → Groq API';
-    els.outputText.classList.remove('hidden');
-    els.outputText.classList.add('streaming');
-
-    const response = await fetch(`${GROQ_BASE}/chat/completions`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${state.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: state.model,
-        stream: true,
-        temperature: sampling.temperature,
-        frequency_penalty: sampling.frequency_penalty,
-        presence_penalty: sampling.presence_penalty,
-        messages: [
-          { role: 'system', content: buildDirectPrompt(isVariation) },
-          { role: 'user', content: input },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const msg = await readErrorMessage(response);
-      throw Object.assign(new Error(msg), { status: response.status });
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let rawOutput = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        try {
-          const json = JSON.parse(payload);
-          const delta = json.choices?.[0]?.delta?.content;
-          if (delta) {
-            rawOutput += delta;
-            state.lastOutput = cleanModelOutput(rawOutput);
-            els.outputText.textContent = state.lastOutput;
-            updateOutputMetrics();
-          }
-        } catch {
-          // skip partial chunk
-        }
-      }
-    }
-
-    stopPipelineTimer((performance.now() - startTime) / 1000);
-    state.lastOutput = postProcessOutput(rawOutput);
-    els.outputText.textContent = state.lastOutput;
-    els.genTime.textContent = `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
-    els.genTime.classList.remove('hidden');
-
-    if (!state.lastOutput) {
-      showAlert('Groq returned an empty response. Try another model.', 'error');
-      clearOutputIfEmpty();
-      return;
-    }
-
-    updateOutputMetrics();
-    renderOutputView();
-    addHistoryEntry(input, state.lastOutput);
-    els.retryBtn.classList.remove('hidden');
-    els.copyBtn.disabled = false;
-    els.downloadBtn.disabled = false;
-  }
-
-  function postProcessOutput(text) {
-    let cleaned = cleanModelOutput(text).trim();
-    if (!els.keepFormatting.checked) {
-      // Remove standalone cliché markdown headings and strip stray leading # markers
-      cleaned = cleaned
-        .replace(CLICHE_HEADING_RE, '')
-        .replace(/^#{1,6}\s+/gm, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-    }
-    return cleaned;
-  }
-
-  async function runRepairPass(draft, tellsBreakdown, sampling, signal) {
-    const res = await fetch(`${GROQ_BASE}/chat/completions`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${state.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: state.model,
-        stream: false,
-        temperature: Math.min(1.25, sampling.temperature + 0.08),
-        frequency_penalty: Math.min(0.9, sampling.frequency_penalty + 0.05),
-        presence_penalty: Math.min(0.9, sampling.presence_penalty + 0.05),
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'You are a blunt human copy editor doing a final cleanup pass.',
-              `The draft still has these AI-writing patterns: ${tellsBreakdown.join(', ')}.`,
-              'Rewrite ONLY the affected sentences so every single one of those patterns is gone and the prose sounds ordinary, direct, and uneven like real speech or journalism.',
-              'Keep all facts, numbers, names, and dates accurate. Do NOT add markdown headings, em-dashes, colons before lists, "For decades", "From X to today\'s Y", "not only/just... but", or dramatic closers.',
-              'Output ONLY the cleaned text with no notes or explanations.',
-            ].join('\n'),
-          },
-          { role: 'user', content: draft },
-        ],
-      }),
-    });
-
-    if (!res.ok) return '';
-    const data = await res.json();
-    const content = data.choices?.[0]?.message?.content || '';
-    return postProcessOutput(content);
-  }
-
-  function cleanModelOutput(text) {
-    // Strip any stray reasoning tags emitted inline by reasoning models
-    return text.replace(/<think>[\s\S]*?<\/think>\s*/gi, '').replace(/^<think>[\s\S]*$/i, '');
   }
 
   function setGenerating(busy) {
@@ -1289,21 +1464,24 @@
     els.pipelineCard.classList.add('hidden');
     els.diffView.innerHTML = '';
     els.diffView.classList.add('hidden');
-    els.outputPlaceholder.innerHTML = 'Your rewritten text will appear here. Click <strong>Humanize Text</strong> to run the 6-step pipeline.';
+    els.outputPlaceholder.innerHTML = 'Your humanized text will appear here. Ready to run in <strong>Keyless mode</strong> right now—no API key needed.';
     els.outputPlaceholder.classList.remove('hidden');
     els.copyBtn.disabled = true;
     els.downloadBtn.disabled = true;
+    els.googleBridgeBtn.disabled = true;
     els.retryBtn.classList.add('hidden');
     els.genTime.classList.add('hidden');
     els.wordDelta.classList.add('hidden');
+    updatePassIndicator();
     els.outputStats.textContent = '0 words';
-    els.passIndicator.textContent = els.twoPass?.checked ? '6-step pipeline → Groq API' : 'Direct stream → Groq API';
     renderInsights(els.outputInsights, els.outputTellsBar, '');
   }
 
   function clearOutputIfEmpty() {
     if (!state.lastOutput) clearOutput();
   }
+
+  // ---------- Diff & AI Tells ----------
 
   function renderOutputView() {
     if (!state.lastOutput) return;
@@ -1320,24 +1498,19 @@
   function renderDiff(oldText, newText) {
     const a = tokenize(oldText);
     const b = tokenize(newText);
-
-    // Guard against huge inputs locking up the browser tab
     if (a.length * b.length > 90000) {
       els.diffView.textContent = newText;
       return;
     }
-
     const m = a.length;
     const n = b.length;
     const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-
     for (let i = m - 1; i >= 0; i--) {
       for (let j = n - 1; j >= 0; j--) {
         if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
         else dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
       }
     }
-
     const frag = document.createDocumentFragment();
     let i = 0;
     let j = 0;
@@ -1349,15 +1522,13 @@
       } else if (dp[i + 1][j] >= dp[i][j + 1]) {
         const span = document.createElement('span');
         span.className = 'diff-del';
-        span.textContent = a[i];
+        span.textContent = a[i++];
         frag.appendChild(span);
-        i++;
       } else {
         const span = document.createElement('span');
         span.className = 'diff-add';
-        span.textContent = b[j];
+        span.textContent = b[j++];
         frag.appendChild(span);
-        j++;
       }
     }
     while (i < m) {
@@ -1372,7 +1543,6 @@
       span.textContent = b[j++];
       frag.appendChild(span);
     }
-
     els.diffView.innerHTML = '';
     els.diffView.appendChild(frag);
   }
@@ -1390,18 +1560,13 @@
     const words = countWords(text);
     if (!words) return { words: 0, rhythm: '—', total: 0, breakdown: [] };
 
-    const sentences = text
-      .split(/[.!?]+/)
-      .map((s) => countWords(s))
-      .filter((n) => n > 0);
-
+    const sentences = text.split(/[.!?]+/).map((s) => countWords(s)).filter((n) => n > 0);
     let rhythm = '—';
     let flatRhythm = false;
     if (sentences.length >= 2) {
       const mean = sentences.reduce((a, b) => a + b, 0) / sentences.length;
       const variance = sentences.reduce((acc, n) => acc + (n - mean) ** 2, 0) / sentences.length;
-      const std = Math.sqrt(variance);
-      const cv = mean ? std / mean : 0;
+      const cv = mean ? Math.sqrt(variance) / mean : 0;
       if (cv >= 0.45) rhythm = 'Varied';
       else if (cv >= 0.25) rhythm = 'Moderate';
       else {
@@ -1449,8 +1614,7 @@
     let cliches = 0;
     for (const phrase of AI_CLICHES) {
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`\\b${escaped}\\b`, 'g');
-      const matches = lower.match(re);
+      const matches = lower.match(new RegExp(`\\b${escaped}\\b`, 'g'));
       if (matches) cliches += matches.length;
     }
     if (cliches > 0) {
@@ -1474,14 +1638,12 @@
       spans[1].textContent = String(total);
       spans[1].className = words ? (total === 0 ? 'tell-good' : 'tell-bad') : '';
     }
-
     if (!tellsBar) return;
     tellsBar.innerHTML = '';
     if (!words) {
       tellsBar.classList.add('hidden');
       return;
     }
-
     tellsBar.classList.remove('hidden');
     if (total === 0) {
       const chip = document.createElement('span');
@@ -1490,7 +1652,6 @@
       tellsBar.appendChild(chip);
       return;
     }
-
     breakdown.forEach((label) => {
       const chip = document.createElement('span');
       chip.className = 'tell-tag';
@@ -1511,7 +1672,6 @@
     const inWords = countWords(state.lastInput || els.inputText.value);
     els.outputStats.textContent = `${outWords} ${outWords === 1 ? 'word' : 'words'}`;
     renderInsights(els.outputInsights, els.outputTellsBar, state.lastOutput);
-
     if (outWords > 0 && inWords > 0) {
       const diff = outWords - inWords;
       const pct = Math.round((diff / inWords) * 100);
@@ -1523,13 +1683,14 @@
     }
   }
 
+  // ---------- History ----------
+
   function addHistoryEntry(input, output) {
     state.history.unshift({
       id: Date.now(),
       timestamp: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-      tone: state.tone,
-      strength: STRENGTH_CONFIG[state.strength]?.label || 'Balanced',
-      model: state.model,
+      mode: state.engine === 'gemini' ? 'Gemini' : 'Keyless',
+      translate: state.translatePath === 'none' ? '' : state.translatePath.toUpperCase(),
       input,
       output,
     });
@@ -1559,8 +1720,8 @@
 
       const meta = document.createElement('div');
       meta.className = 'history-meta';
-      meta.innerHTML = `<span></span><span></span>`;
-      meta.children[0].textContent = `${capitalize(item.tone)} · ${item.strength}`;
+      meta.innerHTML = '<span></span><span></span>';
+      meta.children[0].textContent = `${item.mode || 'Keyless'}${item.translate ? ` · MT ${item.translate}` : ''}`;
       meta.children[1].textContent = item.timestamp;
 
       const preview = document.createElement('div');
@@ -1580,8 +1741,10 @@
         state.lastOutput = item.output;
         els.outputPlaceholder.classList.add('hidden');
         els.outputText.textContent = item.output;
+        els.outputText.classList.remove('hidden');
         els.copyBtn.disabled = false;
         els.downloadBtn.disabled = false;
+        els.googleBridgeBtn.disabled = false;
         els.retryBtn.classList.remove('hidden');
         updateInputMetrics();
         updateOutputMetrics();
@@ -1604,6 +1767,8 @@
       els.historyList.appendChild(card);
     });
   }
+
+  // ---------- Errors, Alerts & Toast ----------
 
   async function readErrorMessage(response) {
     try {
@@ -1638,13 +1803,7 @@
     els.toast.textContent = msg;
     els.toast.classList.remove('hidden');
     clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => {
-      els.toast.classList.add('hidden');
-    }, 2200);
-  }
-
-  function capitalize(str) {
-    return str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
+    state.toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 2400);
   }
 
   init();

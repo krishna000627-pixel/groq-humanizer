@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Humanize — Groq Text Humanizer</title>
-  <meta name="description" content="Rewrite robotic text into natural, human-sounding prose directly in your browser using your own Groq API key." />
+  <title>Humanize — Gemini &amp; Keyless Text Humanizer</title>
+  <meta name="description" content="Rephrase and back-translate text directly in your browser using keyless tools or your own Gemini API key." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231d4ed8'/><path d='M9 22V10h3v4.8h8V10h3v12h-3v-4.6h-8V22H9z' fill='white'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=3.0" />
+  <link rel="stylesheet" href="styles.css?v=4.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,8 +18,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v3.0</span></h1>
-          <p class="brand-sub">Sentence-by-sentence humanizer powered by Groq</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v4.0</span></h1>
+          <p class="brand-sub">Keyless rephrase + round-trip translation, or Gemini API</p>
         </div>
       </div>
 
@@ -36,7 +36,7 @@
 
         <button type="button" id="keyBtn" class="btn btn-outline key-status" aria-haspopup="dialog" aria-controls="settingsModal">
           <span class="status-dot" id="keyDot" aria-hidden="true"></span>
-          <span id="keyBtnLabel">Add API Key</span>
+          <span id="keyBtnLabel">Gemini Key</span>
         </button>
 
         <button type="button" id="themeBtn" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
@@ -53,6 +53,29 @@
 
     <!-- Controls Bar -->
     <section class="controls-bar" aria-label="Rewrite settings">
+      <div class="controls-top-grid">
+        <div class="control-group">
+          <span class="control-label">Engine</span>
+          <div class="segmented" role="radiogroup" aria-label="Rewrite engine" id="engineGroup">
+            <button type="button" class="seg-btn active" data-engine="keyless" role="radio" aria-checked="true">Keyless (No API Key)</button>
+            <button type="button" class="seg-btn" data-engine="gemini" role="radio" aria-checked="false">Gemini API</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="translateSelect" class="control-label">Round-trip translation (Keyless MT)</label>
+          <select id="translateSelect" class="select-input" aria-label="Round-trip translation path">
+            <option value="none">Off (rephrase only)</option>
+            <option value="de" selected>EN → DE → EN (clean &amp; accurate)</option>
+            <option value="fr">EN → FR → EN (smooth phrasing)</option>
+            <option value="es">EN → ES → EN (natural flow)</option>
+            <option value="ja">EN → JA → EN (stronger shift)</option>
+            <option value="de,fr">EN → DE → FR → EN (double hop)</option>
+            <option value="ja,de">EN → JA → DE → EN (strongest double hop)</option>
+          </select>
+        </div>
+      </div>
+
       <div class="control-group">
         <span class="control-label">Tone</span>
         <div class="segmented" role="radiogroup" aria-label="Tone preset" id="toneGroup">
@@ -78,36 +101,36 @@
           </div>
         </div>
 
-        <div class="control-group">
-          <label for="modelQuickSelect" class="control-label">Model</label>
-          <select id="modelQuickSelect" class="select-input" aria-label="Groq model"></select>
+        <div class="control-group" id="geminiModelGroup">
+          <label for="modelQuickSelect" class="control-label">Gemini Model</label>
+          <select id="modelQuickSelect" class="select-input" aria-label="Gemini model"></select>
         </div>
 
         <div class="control-group toggles-group">
           <span class="control-label">Options</span>
           <div class="chip-row">
-            <label class="chip" title="6-step pipeline: reads, rewrites sentence by sentence, merges/reshapes clauses, verifies meaning, checks tells, and polishes">
-              <input type="checkbox" id="twoPass" checked />
+            <label class="chip" id="pipelineChip" title="6-step pipeline: reads, rephrases, reshapes/merges, optional back-translation, meaning check, and polish">
+              <input type="checkbox" id="usePipeline" checked />
               <span>Sentence pipeline</span>
             </label>
             <label class="chip">
               <input type="checkbox" id="keepFacts" checked />
               <span>Facts &amp; numbers</span>
             </label>
-            <label class="chip" title="Keep markdown headings/lists like ##. Leave off to get clean plain prose.">
+            <label class="chip" title="Keep markdown headings/lists like ##. Leave off for clean plain prose.">
               <input type="checkbox" id="keepFormatting" />
               <span>Keep markdown</span>
             </label>
             <label class="chip">
-              <input type="checkbox" id="matchLength" checked />
-              <span>Length</span>
+              <input type="checkbox" id="useContractions" checked />
+              <span>Contractions</span>
             </label>
           </div>
         </div>
       </div>
 
-      <details class="extra-instructions">
-        <summary>Advanced tuning &amp; custom instructions</summary>
+      <details class="extra-instructions" id="advancedDetails">
+        <summary>Advanced Gemini tuning &amp; custom instructions</summary>
         <input
           type="text"
           id="customPrompt"
@@ -118,36 +141,31 @@
         <div class="tuning-grid">
           <div class="tuning-item">
             <label for="tempRange" class="control-label">
-              Temperature: <strong id="tempLabel">Auto</strong>
+              Temperature: <strong id="tempLabel">Auto (0.72)</strong>
             </label>
-            <input type="range" id="tempRange" min="0" max="1.3" step="0.05" value="0" />
+            <input type="range" id="tempRange" min="0" max="1.4" step="0.05" value="0" />
             <div class="range-ticks" aria-hidden="true">
               <span>Auto</span>
-              <span>0.65</span>
-              <span>1.3</span>
+              <span>0.7</span>
+              <span>1.4</span>
             </div>
           </div>
           <div class="tuning-item">
-            <label for="freqPenaltyRange" class="control-label">
-              Frequency penalty: <strong id="freqPenaltyLabel">0.30</strong>
+            <label for="topPRange" class="control-label">
+              Top-P: <strong id="topPLabel">0.95</strong>
             </label>
-            <input type="range" id="freqPenaltyRange" min="0" max="0.8" step="0.05" value="0.3" />
+            <input type="range" id="topPRange" min="0.5" max="1" step="0.05" value="0.95" />
             <div class="range-ticks" aria-hidden="true">
-              <span>0</span>
-              <span>0.4</span>
-              <span>0.8</span>
+              <span>0.5</span>
+              <span>0.75</span>
+              <span>1.0</span>
             </div>
           </div>
           <div class="tuning-item">
-            <label for="presPenaltyRange" class="control-label">
-              Presence penalty: <strong id="presPenaltyLabel">0.25</strong>
-            </label>
-            <input type="range" id="presPenaltyRange" min="0" max="0.8" step="0.05" value="0.25" />
-            <div class="range-ticks" aria-hidden="true">
-              <span>0</span>
-              <span>0.4</span>
-              <span>0.8</span>
-            </div>
+            <span class="control-label">Google Translate helper</span>
+            <button type="button" id="googleBridgeTopBtn" class="btn btn-outline btn-sm" style="width: fit-content; margin-top: 2px;">
+              Open in Google Translate ↗
+            </button>
           </div>
         </div>
       </details>
@@ -179,14 +197,14 @@
         <textarea
           id="inputText"
           class="editor"
-          placeholder="Paste AI-generated or stiff text here to rewrite it into natural, readable prose…"
+          placeholder="Paste AI-generated or stiff text here. Works immediately in Keyless mode with rephrase + free round-trip translation, or switch to Gemini API…"
           spellcheck="true"
         ></textarea>
 
         <div class="pane-footer">
           <div class="insights" id="inputInsights">
             <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Structural AI patterns (em-dashes, contrast frames, parallel gerund lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
+            <span title="Structural AI patterns (em-dashes, contrast frames, parallel lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
           </div>
           <span class="shortcut-hint">Ctrl + Enter to humanize</span>
         </div>
@@ -206,6 +224,7 @@
               <button type="button" class="mini-tab active" data-view="clean" role="tab" aria-selected="true">Clean</button>
               <button type="button" class="mini-tab" data-view="diff" role="tab" aria-selected="false">Diff</button>
             </div>
+            <button type="button" id="googleBridgeBtn" class="btn btn-ghost btn-sm" title="Send current text to Google Translate for free round-trip translation" disabled>G-Translate</button>
             <button type="button" id="copyBtn" class="btn btn-ghost btn-sm" disabled>Copy</button>
             <button type="button" id="downloadBtn" class="btn btn-ghost btn-sm" disabled>Save .txt</button>
           </div>
@@ -213,7 +232,7 @@
 
         <div id="outputWrap" class="output-wrap">
           <div id="outputPlaceholder" class="output-placeholder">
-            Your rewritten text will appear here. Click <strong>Humanize Text</strong> to run the 6-step pipeline.
+            Your humanized text will appear here. Ready to run in <strong>Keyless mode</strong> right now—no API key needed.
           </div>
 
           <div id="pipelineCard" class="pipeline-card hidden" aria-live="polite">
@@ -235,12 +254,11 @@
             </div>
             <div class="pipeline-steps" id="pipelineSteps">
               <div class="p-step" data-step="1"><span class="p-dot" aria-hidden="true"></span><span>Reading your text</span></div>
-              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span>Checking it reads human</span></div>
-              <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span>Rewriting sentence by sentence</span></div>
-              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span>Polishing the final version</span></div>
-              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span>Merging and reshaping sentences</span></div>
+              <div class="p-step" data-step="4"><span class="p-dot" aria-hidden="true"></span><span id="translateStepText">Round-trip translating</span></div>
+              <div class="p-step" data-step="2"><span class="p-dot" aria-hidden="true"></span><span id="rewriteStepText">Rephrasing sentences</span></div>
+              <div class="p-step" data-step="5"><span class="p-dot" aria-hidden="true"></span><span>Checking it reads human</span></div>
+              <div class="p-step" data-step="3"><span class="p-dot" aria-hidden="true"></span><span>Reshaping &amp; keeping meaning</span></div>
               <div class="p-step" data-step="6"><span class="p-dot" aria-hidden="true"></span><span>Ready</span></div>
-              <div class="p-step p-step-wide" data-step="meaning"><span class="p-dot" aria-hidden="true"></span><span id="meaningStepText">Keeping your meaning</span></div>
             </div>
           </div>
 
@@ -251,10 +269,10 @@
         <div class="pane-footer">
           <div class="insights" id="outputInsights">
             <span title="Sentence length variety (higher usually feels more natural)">Rhythm: <strong>—</strong></span>
-            <span title="Structural AI patterns (em-dashes, contrast frames, parallel gerund lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
+            <span title="Structural AI patterns (em-dashes, contrast frames, parallel lists, cliché headings, buzzwords)">AI tells: <strong>0</strong></span>
             <span id="genTime" class="hidden"></span>
           </div>
-          <span class="privacy-note" id="passIndicator">Direct browser → Groq API</span>
+          <span class="privacy-note" id="passIndicator">Keyless → MyMemory MT</span>
         </div>
         <div id="outputTellsBar" class="tells-bar hidden"></div>
       </section>
@@ -270,7 +288,7 @@
       </button>
 
       <button type="button" id="stopBtn" class="btn btn-danger btn-lg hidden">
-        Stop generating
+        Stop
       </button>
 
       <button type="button" id="retryBtn" class="btn btn-outline btn-lg hidden">
@@ -280,8 +298,8 @@
 
     <footer class="footer">
       <p>
-        Bring your own <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq API key</a>.
-        Your key stays in this browser (cookie or <code>localStorage</code>) and is never sent to any third-party server.
+        <strong>Keyless mode</strong> needs no account (rephrases locally + optional free MyMemory round-trip translation).
+        For AI mode, bring your own free <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini API key</a>.
       </p>
       <p class="footer-note">Rhythm &amp; AI tell counts are local structural writing heuristics, not guaranteed AI-detector scores.</p>
     </footer>
@@ -291,19 +309,19 @@
   <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
     <form method="dialog" class="modal-card" id="settingsForm">
       <div class="modal-header">
-        <h2 id="settingsTitle">Groq API Settings</h2>
+        <h2 id="settingsTitle">Gemini API Settings</h2>
         <button type="button" class="btn btn-icon" id="closeSettingsBtn" aria-label="Close settings">×</button>
       </div>
 
       <div class="modal-body">
         <div class="field">
-          <label for="apiKeyInput" class="field-label">Groq API Key</label>
+          <label for="apiKeyInput" class="field-label">Gemini API Key (optional)</label>
           <div class="input-with-btn">
             <input
               type="password"
               id="apiKeyInput"
               class="text-input mono"
-              placeholder="gsk_..."
+              placeholder="AIza..."
               autocomplete="off"
               spellcheck="false"
             />
@@ -311,13 +329,14 @@
           </div>
           <p class="field-help">
             Need a free key? Create one at
-            <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>.
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
+            Or leave blank and use <strong>Keyless mode</strong>.
           </p>
         </div>
 
         <div class="field">
           <div class="field-label-row">
-            <label for="modelSelect" class="field-label">Model</label>
+            <label for="modelSelect" class="field-label">Gemini Model</label>
             <button type="button" id="refreshModelsBtn" class="btn btn-ghost btn-sm">Refresh list</button>
           </div>
           <select id="modelSelect" class="select-input full-width"></select>
@@ -325,10 +344,10 @@
             type="text"
             id="customModelInput"
             class="text-input mono hidden"
-            placeholder="Enter custom Groq model ID"
+            placeholder="Enter custom Gemini model ID"
           />
           <p class="field-help" id="modelStatus">
-            Uses your account's live model list after verifying your key.
+            Loads your account's live Gemini model list after verifying your key.
           </p>
         </div>
 
@@ -339,14 +358,14 @@
             <option value="localStorage">localStorage (persistent in this browser)</option>
           </select>
           <p class="field-help" id="storageHelp">
-            Cookies are scoped to this site path and use <code>Secure</code> automatically over HTTPS.
+            Scoped to this site path, expires in 30 days, uses <code>SameSite=Strict</code> and <code>Secure</code> on HTTPS.
           </p>
         </div>
 
         <div class="privacy-box">
-          <strong>Privacy &amp; security:</strong> Because this site is hosted statically on GitHub Pages,
-          there is no backend server. Your API key is stored only in this browser (in a client-readable cookie
-          or <code>localStorage</code>) and sent directly to <code>https://api.groq.com</code>. Don't save your key on a shared or public computer.
+          <strong>Privacy &amp; security:</strong> This site is hosted statically on GitHub Pages with no backend server.
+          Your Gemini key stays strictly in this browser (path-scoped cookie or <code>localStorage</code>) and is sent
+          only to <code>generativelanguage.googleapis.com</code>. Free-tier Gemini API data may be used by Google per their terms; avoid saving keys on shared computers.
         </div>
 
         <p id="settingsFeedback" class="feedback hidden"></p>
@@ -379,6 +398,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=3.0.1"></script>
+  <script src="app.js?v=4.0"></script>
 </body>
 </html>
