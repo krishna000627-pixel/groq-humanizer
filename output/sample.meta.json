@@ -1,15 +1,28 @@
 {
-  "cacheKey": "74645796f456c4a8",
-  "model": "humarin/chatgpt_paraphraser_on_T5_base",
+  "cacheKey": "70864c90ffd3f89a",
+  "model": "hybrid:bart+humarin+opus",
+  "chain": [
+    "eugenesiow/bart-paraphrase",
+    "humarin/chatgpt_paraphraser_on_T5_base"
+  ],
+  "passes": 1,
   "strength": "balanced",
-  "translateHops": "none",
+  "translateHops": "de",
   "stripHeadings": true,
-  "mtApplied": false,
-  "totalSentences": 3,
+  "mtApplied": true,
+  "totalSentences": 12,
   "cacheHits": 0,
-  "freshRuns": 3,
-  "cacheStoreSize": 3,
+  "freshRuns": 12,
+  "cacheStoreSize": 564,
   "missingNumbers": [],
-  "elapsedSeconds": 12.7,
-  "updatedAt": "2026-12-27T09:50:25Z"
+  "inventedNames": [],
+  "elapsedSeconds": 19.5,
+  "chunks": [
+    {
+      "index": 1,
+      "words": 61,
+      "text": "The protection of women in the reporting of conflicts requires more than recognition for their bravery. Since 1993, UNESCO has documented the death of 139 journalists and the imprisonment or expulsion of many others.\n\nAt the beginning of the Spanish Civil War in 1936, nearly 200 journalists were sent to the front to document the effects of wars on ordinary people."
+    }
+  ],
+  "updatedAt": "2026-12-27T11:49:05Z"
 }
