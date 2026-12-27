@@ -31,6 +31,15 @@ OPUS_PAIRS: dict[str, tuple[str, str]] = {
     "fr": ("Helsinki-NLP/opus-mt-en-fr", "Helsinki-NLP/opus-mt-fr-en"),
     "es": ("Helsinki-NLP/opus-mt-en-es", "Helsinki-NLP/opus-mt-es-en"),
 }
+# Verified Hugging Face PR refs containing model.safetensors (avoids PyTorch CVE-2025-32434 .bin restriction)
+SAFETENSORS_REVISIONS: dict[str, str] = {
+    "Helsinki-NLP/opus-mt-en-de": "refs/pr/5",
+    "Helsinki-NLP/opus-mt-de-en": "refs/pr/6",
+    "Helsinki-NLP/opus-mt-en-fr": "refs/pr/9",
+    "Helsinki-NLP/opus-mt-fr-en": "refs/pr/17",
+    "Helsinki-NLP/opus-mt-en-es": "refs/pr/4",
+    "Helsinki-NLP/opus-mt-es-en": "refs/pr/6",
+}
 
 PASSES = 1 if str(os.environ.get("PASSES", "2")).strip() == "1" else 2
 INPUT_FILE = os.environ.get("INPUT_FILE", "").strip()
@@ -500,8 +509,13 @@ def main() -> None:
             gc.collect()
         print(f"Loading model: {model_id}")
         t0 = time.time()
-        tokenizer = AutoTokenizer.from_pretrained(model_id)
-        model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
+        rev = SAFETENSORS_REVISIONS.get(model_id)
+        if rev:
+            tokenizer = AutoTokenizer.from_pretrained(model_id, revision=rev)
+            model = AutoModelForSeq2SeqLM.from_pretrained(model_id, revision=rev, use_safetensors=True)
+        else:
+            tokenizer = AutoTokenizer.from_pretrained(model_id)
+            model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
         model.eval()
         loaded_model_id = model_id
         print(f"Model ready in {time.time() - t0:.1f}s")
