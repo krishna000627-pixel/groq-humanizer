@@ -1,23 +1,37 @@
 {
-  "cacheKey": "a3241037eb8878e3",
-  "model": "hybrid:pegasus+t5-large",
+  "cacheKey": "df119a470805c212",
+  "model": "hybrid:bart+humarin",
   "chain": [
-    "tuner007/pegasus_paraphrase",
-    "ramsrigouthamg/t5-large-paraphraser-diverse-high-quality"
+    "eugenesiow/bart-paraphrase",
+    "humarin/chatgpt_paraphraser_on_T5_base"
   ],
   "passes": 2,
   "strength": "deep",
   "translateHops": "none",
   "stripHeadings": true,
   "mtApplied": false,
-  "totalSentences": 166,
-  "cacheHits": 0,
-  "freshRuns": 166,
-  "cacheStoreSize": 403,
-  "missingNumbers": [
-    "1936",
-    "1939"
+  "totalSentences": 151,
+  "cacheHits": 2,
+  "freshRuns": 149,
+  "cacheStoreSize": 552,
+  "missingNumbers": [],
+  "elapsedSeconds": 231.9,
+  "chunks": [
+    {
+      "index": 1,
+      "words": 380,
+      "text": "A publication called Further the Frontlines provides insights into the advancement of female journalists.\n\nThe reporting of war was based on military doctrine, troop deployment, and political negotiations for many years. There are fundamental principles of combat. While these elements are common, our understanding of conflict is much more humane than it used to be. The widespread nature of the situation was mainly due to the determination of women who refused to be deterred from the front lines. Women journalists have braved the wretchedness of war, exposing their reporting from the Spanish Civil War trenches in Barcelona to the present-day devastation in Ukraine, Gaza, Sudan, and Afghanistan.\n\nA hundred years has transpired. How do you determine its status?\n\nEven though women slow down and seek cover, they have been covering events in areas of conflict for years.\n\nIn World War One, it was common for female journalists to be denied frontline recognition. Field nurses, rescue workers, or undercover reporters were the possible professions for women who wished to pursue these positions. Before the military became aware of the severe impact of war on non-military individuals, writers documented the aftermath in their writings.\n\nThe Spanish civil war saw a significant change in political dynamics. Over 200 women journalists and photographers have visited Spain within three days. Conflict reporting has been redefined by American journalist Martha Gellhorn. Gerda Taro, a journalist from Germany who covered wars and revolutions, passed away. They used notebooks and cameras to focus on bombed civilian neighbourhoods as if in wartime atrocities.\n\nWomen received more formal education than men during World War II, but were frequently excluded from receiving direct reports on the frontlines. Among those who engaged in illegal activities during the Vietnam war were journalists Kate Webb and Dickey Chapelle. Their patrols with infantry units resulted in them facing the same ambush as their male counterparts.\n\nThey showed their potential, but structural constraints prevented them from gaining popularity after decades. Women who worked as war correspondents were employed by the government in 1970, with only 6% of them being government jobs. As of 1992, the proportion of females had risen to 30%, and a significant number of them have taken on the positions of bureaucrats, investigating agents, photojournalists or frontline anchors for all major media companies."
+    },
+    {
+      "index": 2,
+      "words": 374,
+      "text": "The defender is the element that defines warfare.\n\nThe addition of women to reporting conflicts has not only met the diversity of newsrooms but also transformed the way war is considered globally.\n\n1. There may be some wicked tales to follow.\n\nPrivate conversations and entering domestic spaces are shared by both genders in the area. Women are not permitted in numerous conservative countries due to cultural differences. There is a vacuum for female journalists. It is common for unidentified individuals to be the only ones permitted to reside in family homes, women's shelters, displacement camps, and maternal wards. The international press would lose its value without the population.\n\nTactical news is reported by female journalists. Battle logistics tended to examine the more significant impacts of war with the same level of precision as their studies. Women journalists frequently pursue topics that are otherwise unfamiliar to journalists in other places.\n\nSexual and gender violence are employed as weapons in combat situations.\n\nRefugees in a refugee camp face difficulties in their daily lives.\n\nThe decrease in healthcare is caused by maternal mortality and the inadequacy of key medications.\n\nThe community's ability to handle stress is mirrored by educators, doctors, and parents.\n\nThe state employs indiscriminate brutality against journalists during their visits to active war zones, including air strikes, shelling, kidnapping, and randomly arresting people. The environment and gender bias can make women correspondents somewhat vulnerable.\n\nThe outcomes of sexually motivated violence and bullying are possible.\n\nJournalists in prison are subjected to rape, physical attacks, and intimidation. The scarcity of evidence for certain assaults is a result of the stigma surrounding them and the potential damage incurred by reporting on them.\n\nBody armour had been targeted at males for decades. The majority of female reporters don tight and coiled garments. The shoulders and chest were particularly mobile, as were the breasts and necks, which were also very important. In recent years, armour for women has been manufactured by major news companies.\n\nDefence reforms will no longer be effective on the battlefield. Cyber bullying is most prevalent among women who write about political issues. Mr. Williams claimed that the aim of the threats was to denigrate women and prevent them from being more visible in the public eye."
+    },
+    {
+      "index": 3,
+      "words": 374,
+      "text": "Major international broadcasting companies provide training, satellite phone calls, armored vehicles, and trauma support to their staff correspondents. Women are participating in a significant amount of front-line reporting, as stated by Mr. Richardson. Reporters typically cover local events without any formal employment, medical coverage or institutional safeguards.\n\nSince 1993, 139 female journalists have been killed by their work, and hundreds have also been exiled due to injuries suffered during their tenure at UNESCO. Al Jazeera reported that a journalist named Alan Henik was killed. If impunity is not applicable in 2022, it's necessary to take into account that humanitarian law and press uniforms offer protection.\n\nThe dispute is a frequent event. The rise of 24-hour social media has resulted in posts being published instantly. The distinction between \"on assignment\" and home has become indistinct.\n\nWriting is a profession for journalists, but their anxiety and public scrutiny make it more difficult for them to cope with the emotional strain. The difficulty of addressing family issues outside of male journalist's scope is a source of sadness. According to Jennifer Beeker, a spokesperson for the newspaper, the Newsroom's responsibility is heightened when dealing with post-traumatic stress disorder caused by long-term trauma.\n\nThe protection of women journalists requires structural improvements. Press Freedom International has repeatedly emphasized the importance of urgent reforms.\n\nGender-sensitive environments, HEFAT programs, and gender-based environments prioritize gender, checkpoint, as well as situational defense to protect women.\n\nTypically, the right equipment is present in both body armor and field tools.\n\nThe latest effort to combat online bullying involves using newsroom-supported cybersecurity measures, vulnerability tracking, and court-ordered solutions to protect against digital bullying.\n\nThey claimed that extending hazard compensation and medical coverage to local reporters would be beneficial. Psychiatrists are employed to assist independent journalists who are at risk of being fired.\n\nImprisoning a journalist is possible through the combination of observing their death and conducting independent investigations.\n\nConclusion\n\nWomen are entering war zones to ensure that they are seen and cannot be concealed from the outside world. By reporting, they not only gain insight but also prevent the exaggeration of the suffering. The pursuit of women's rights, equal treatment, and vocalization are not an unalloyed outcome. A cornerstone of a civilized, virtuous and knowledgeable global community."
+    }
   ],
-  "elapsedSeconds": 524.5,
-  "updatedAt": "2026-12-27T10:45:22Z"
+  "updatedAt": "2026-12-27T11:06:28Z"
 }
