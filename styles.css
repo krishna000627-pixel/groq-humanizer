@@ -136,6 +136,21 @@ code {
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.version-pill {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px;
+  padding: 1px 6px;
+  vertical-align: middle;
 }
 
 .brand-sub {

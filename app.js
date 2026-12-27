@@ -83,6 +83,8 @@
     'lethal environments', 'the path forward', 'moving forward', 'stark reminder',
     'shed light on', 'pave the way', 'serves as a', 'in a world where',
     'at the end of the day', 'ultimately', 'navigating', 'navigate',
+    'breaking barriers', 'single lens', 'largely thanks to', 'modern invention',
+    'a legacy of', 'repeatedly risked',
   ];
 
   const CONTRAST_PATTERNS = [
@@ -91,10 +93,14 @@
     { re: /\b(requires?|is|are|means?|demands?|needs?)\s+more\s+than\b/gi, label: '"more than…" frame' },
     { re: /\bgoes?\s+beyond\b/gi, label: '"goes beyond"' },
     { re: /\b(is|are)\s+not\s+merely\b|\bisn't\s+merely\b/gi, label: '"not merely"' },
+    { re: /(?:^|[.!?]\s+)for\s+(decades|centuries|generations)\b/gi, label: '"For decades…" opener' },
+    { re: /\bfrom\s+[^.!?]{2,45}\s+to\s+today['’]s\b/gi, label: '"From X to today\'s Y"' },
+    { re: /\b(is|are|was|were)\s+not\s+a\s+(modern|new)\s+(invention|phenomenon|concept|trend|idea)\b/gi, label: '"not a modern/new…" opener' },
   ];
 
-  const CLICHE_HEADING_RE = /^#{1,6}\s+.*(path forward|conclusion|final thoughts|moving forward|key takeaways|road ahead|looking ahead|in summary|wrapping up|why it matters|the bottom line).*$/gim;
+  const CLICHE_HEADING_RE = /^#{1,6}\s+.*(path forward|conclusion|final thoughts|moving forward|key takeaways|road ahead|looking ahead|in summary|wrapping up|why it matters|the bottom line|legacy|breaking barriers|future of|power of|shaping|beyond).*$/gim;
   const COLON_GERUND_LIST_RE = /:\s+(?:[a-z]+\s+){0,2}[a-z]+ing\b[^.!?;\n]{2,100},\s+(?:[a-z]+\s+){0,2}[a-z]+ing\b/gi;
+  const COLON_THREE_LIST_RE = /:\s+[^.!?\n]{2,40},\s+[^.!?\n]{2,40},?\s+and\s+[^.!?\n]{2,45}[.!?]/gi;
 
   const SAMPLE_TEXT =
     "Furthermore, it is important to note that remote work plays a crucial role in today's ever-evolving professional landscape. By leveraging modern digital tools, organizations can seamlessly foster collaboration and unlock robust productivity gains across multifaceted teams. Moreover, employees are able to embark on a holistic approach to work-life balance, which serves as a testament to the pivotal transformation of contemporary workplace culture. In conclusion, adopting flexible working arrangements is a comprehensive strategy that underscores the intricate relationship between autonomy and organizational success.";
@@ -762,11 +768,16 @@
       'Hard rules against AI writing patterns (follow strictly):',
       '1. Do NOT use em-dashes or parenthetical dash asides. Use commas, parentheses, or split into two normal sentences.',
       '2. Do NOT use contrast templates such as "not just X, but Y", "not only X, but also Y", "requires more than X", "goes beyond X", or "isn\'t merely X". State the point directly instead.',
-      '3. Do NOT write a colon followed by a neat 3- or 4-item list of "-ing" phrases (like "systemic change: providing A, integrating B, offering C, and securing D"). Turn those into regular, uneven sentences.',
-      '4. Do NOT use dramatic or grandiose essay phrases (such as "bear truth to power", "record of history remains half-told", "essential pillars", "impunity prevails", "institutional safety net", "fragile protection", "lethal environments", "navigate", "a stark reminder", "a testament to", "shed light on", "pave the way").',
-      '5. Do NOT use stiff transition words or buzzwords (delve, tapestry, multifaceted, underscore, realm, embark, foster, leverage, seamless, harness, pivotal, ever-evolving, holistic, landscape, moreover, furthermore, nevertheless, consequently, in conclusion, ultimately, moving forward, "it is important to note").',
-      '6. Vary sentence length noticeably. Mix short, blunt sentences (4 to 9 words) with longer, relaxed ones (18 to 28 words). Avoid ending every paragraph with a neat inspirational takeaway.',
-      '7. Use ordinary, concrete verbs and direct phrasing. Simple words beat inflated ones.',
+      '3. Do NOT use textbook AI openers or sweeps like "For decades,", "For centuries,", "From [past] to today\'s [present]", or "X is not a modern invention / new phenomenon". Just start with the actual point in plain words.',
+      '4. Do NOT write a colon followed by a neat 3- or 4-item list (either nouns like "lens: A, B, and C" or "-ing" verbs like "change: providing A, integrating B, and securing C"). Turn those into regular, uneven sentences.',
+      '5. Do NOT use dramatic or grandiose essay phrases (such as "bear truth to power", "record of history remains half-told", "essential pillars", "impunity prevails", "institutional safety net", "fragile protection", "lethal environments", "navigate", "a stark reminder", "a testament to", "shed light on", "pave the way", "single lens", "breaking barriers", "a legacy of").',
+      '6. Do NOT use stiff transition words or buzzwords (delve, tapestry, multifaceted, underscore, realm, embark, foster, leverage, seamless, harness, pivotal, ever-evolving, holistic, landscape, moreover, furthermore, nevertheless, consequently, in conclusion, ultimately, moving forward, "it is important to note").',
+      '7. Vary sentence length noticeably. Mix short, blunt sentences (4 to 9 words) with longer, relaxed ones (18 to 28 words). Skip neat inspirational paragraph closers.',
+      '8. Use ordinary, concrete verbs and everyday phrasing ("stick to", "pushed into", "got covered", "turned up", "still happens", "dragged on"). Slightly plain and direct beats polished and symmetrical.',
+      '',
+      'Style anchor (copy this plain human energy, not its topic):',
+      'BAD (AI): "For decades, war reporting looked through a single lens: military strategy, troop movements, and the clash of weapons. From the Spanish Civil War to today\'s crises in Ukraine and Gaza, female correspondents have risked their lives. They document not only how wars are fought, but how they are endured."',
+      'GOOD (Human): "Most war reporting used to stick to troop movements, weapons, and generals. Women pushed into those zones and changed what got covered. That goes back to the Spanish Civil War and keeps happening in Ukraine and Gaza today. Plenty of them risked their lives just to show how ordinary people get through the fighting."',
     ];
 
     if (els.keepFacts.checked) {
@@ -968,7 +979,7 @@
         }
       }
 
-      state.lastOutput = cleanModelOutput(rawOutput).trim();
+      state.lastOutput = postProcessOutput(rawOutput);
       els.outputText.textContent = state.lastOutput;
 
       if (!state.lastOutput) {
@@ -977,9 +988,37 @@
         return;
       }
 
+      // Auto-repair pass when Two-pass is on and structural AI tells still slipped through
+      let repaired = false;
+      const initialCheck = detectAITells(state.lastOutput);
+      if (useTwoPass && initialCheck.total > 0) {
+        els.passIndicator.textContent = `Step 3/3: Fixing ${initialCheck.total} AI tell${initialCheck.total === 1 ? '' : 's'}…`;
+        els.outputText.classList.add('streaming');
+        try {
+          const fixed = await runRepairPass(state.lastOutput, initialCheck.breakdown, sampling, state.controller.signal);
+          if (fixed) {
+            const fixedCheck = detectAITells(fixed);
+            if (fixedCheck.total <= initialCheck.total) {
+              state.lastOutput = fixed;
+              els.outputText.textContent = state.lastOutput;
+              repaired = true;
+            }
+          }
+        } catch (repairErr) {
+          if (repairErr.name === 'AbortError') throw repairErr;
+          // Keep the good Pass 2 draft if repair call fails
+        } finally {
+          els.outputText.classList.remove('streaming');
+        }
+      }
+
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-      els.genTime.textContent = `${elapsed}s${useTwoPass ? ' (2-pass)' : ''}`;
+      const passLabel = useTwoPass ? (repaired ? ' (3-pass)' : ' (2-pass)') : '';
+      els.genTime.textContent = `${elapsed}s${passLabel}`;
       els.genTime.classList.remove('hidden');
+      els.passIndicator.textContent = useTwoPass
+        ? (repaired ? 'Auto-cleaned → Groq API' : 'Two-pass → Groq API')
+        : 'Direct browser → Groq API';
 
       updateOutputMetrics();
       renderOutputView();
@@ -1015,6 +1054,55 @@
       setGenerating(false);
       state.controller = null;
     }
+  }
+
+  function postProcessOutput(text) {
+    let cleaned = cleanModelOutput(text).trim();
+    if (!els.keepFormatting.checked) {
+      // Remove standalone cliché markdown headings and strip stray leading # markers
+      cleaned = cleaned
+        .replace(CLICHE_HEADING_RE, '')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+    return cleaned;
+  }
+
+  async function runRepairPass(draft, tellsBreakdown, sampling, signal) {
+    const res = await fetch(`${GROQ_BASE}/chat/completions`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: state.model,
+        stream: false,
+        temperature: Math.min(1.25, sampling.temperature + 0.08),
+        frequency_penalty: Math.min(0.9, sampling.frequency_penalty + 0.05),
+        presence_penalty: Math.min(0.9, sampling.presence_penalty + 0.05),
+        messages: [
+          {
+            role: 'system',
+            content: [
+              'You are a blunt human copy editor doing a final cleanup pass.',
+              `The draft still has these AI-writing patterns: ${tellsBreakdown.join(', ')}.`,
+              'Rewrite ONLY the affected sentences so every single one of those patterns is gone and the prose sounds ordinary, direct, and uneven like real speech or journalism.',
+              'Keep all facts, numbers, names, and dates accurate. Do NOT add markdown headings, em-dashes, colons before lists, "For decades", "From X to today\'s Y", "not only/just... but", or dramatic closers.',
+              'Output ONLY the cleaned text with no notes or explanations.',
+            ].join('\n'),
+          },
+          { role: 'user', content: draft },
+        ],
+      }),
+    });
+
+    if (!res.ok) return '';
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content || '';
+    return postProcessOutput(content);
   }
 
   function cleanModelOutput(text) {
@@ -1175,6 +1263,12 @@
     if (gerundLists > 0) {
       breakdown.push(`${gerundLists} colon -ing list${gerundLists === 1 ? '' : 's'}`);
       total += gerundLists;
+    }
+
+    const threeLists = (text.match(COLON_THREE_LIST_RE) || []).length;
+    if (threeLists > 0) {
+      breakdown.push(`${threeLists} colon 3-item list${threeLists === 1 ? '' : 's'}`);
+      total += threeLists;
     }
 
     for (const pat of CONTRAST_PATTERNS) {
