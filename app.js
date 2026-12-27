@@ -17,6 +17,7 @@
     ghBranch: 'humanizer_gh_branch',
     keyMode: 'humanizer_token_storage',
     model: 'humanizer_t5_model',
+    passes: 'humanizer_passes',
     translate: 'humanizer_translate',
     strength: 'humanizer_strength',
     stripHeadings: 'humanizer_strip_headings',
@@ -38,6 +39,7 @@
     keyBtnLabel: $('keyBtnLabel'),
     themeBtn: $('themeBtn'),
     t5ModelSelect: $('t5ModelSelect'),
+    passesSelect: $('passesSelect'),
     translateSelect: $('translateSelect'),
     strengthRange: $('strengthRange'),
     strengthLabel: $('strengthLabel'),
@@ -101,6 +103,7 @@
     ghBranch: DEFAULT_BRANCH,
     keyStorage: 'cookie',
     model: 'humarin/chatgpt_paraphraser_on_T5_base',
+    passes: '2',
     translatePath: 'none',
     strength: 2,
     stripHeadings: true,
@@ -222,6 +225,7 @@
   async function computeExactKey(text) {
     const payload = [
       state.model,
+      state.passes,
       STRENGTH_MAP[state.strength] || 'balanced',
       state.translatePath,
       String(state.stripHeadings),
@@ -273,7 +277,8 @@
       kSpan.textContent = `#${key}`;
       const infoSpan = document.createElement('span');
       const runTag = item.runNumber ? ` · run #${item.runNumber}` : '';
-      infoSpan.textContent = `${item.strength} · MT:${item.translatePath}${runTag} · ${item.date || ''}`;
+      const passTag = item.passes ? ` · ${item.passes}x` : '';
+      infoSpan.textContent = `${item.strength}${passTag} · MT:${item.translatePath}${runTag} · ${item.date || ''}`;
       meta.append(kSpan, infoSpan);
 
       const preview = document.createElement('div');
@@ -515,6 +520,7 @@
       input: activeRun.input || state.lastInput,
       output,
       model: activeRun.model || state.model,
+      passes: activeRun.passes || state.passes,
       strength: activeRun.strength || STRENGTH_MAP[state.strength] || 'balanced',
       translatePath: activeRun.translatePath || state.translatePath,
       stripHeadings: activeRun.stripHeadings !== false,
@@ -713,6 +719,7 @@
           inputs: {
             input_file: INPUT_PATH,
             model: state.model,
+            passes: state.passes,
             translate_hops: state.translatePath,
             strength: strengthName,
             strip_headings: state.stripHeadings,
@@ -732,6 +739,7 @@
         exactKey,
         input,
         model: state.model,
+        passes: state.passes,
         strength: strengthName,
         translatePath: state.translatePath,
         stripHeadings: state.stripHeadings,
@@ -985,6 +993,8 @@
     state.ghRepo = lsGet(STORAGE.ghRepo, DEFAULT_REPO).trim() || DEFAULT_REPO;
     state.ghBranch = lsGet(STORAGE.ghBranch, DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
     state.model = lsGet(STORAGE.model, 'humarin/chatgpt_paraphraser_on_T5_base');
+    state.passes = lsGet(STORAGE.passes, '2');
+    if (!['1', '2', '3'].includes(state.passes)) state.passes = '2';
     state.translatePath = lsGet(STORAGE.translate, 'none');
     state.strength = Number(lsGet(STORAGE.strength)) || 2;
     if (![1, 2, 3].includes(state.strength)) state.strength = 2;
@@ -997,6 +1007,11 @@
     document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
 
     els.t5ModelSelect.value = state.model;
+    if (!els.t5ModelSelect.value) {
+      state.model = 'humarin/chatgpt_paraphraser_on_T5_base';
+      els.t5ModelSelect.value = state.model;
+    }
+    els.passesSelect.value = state.passes;
     els.translateSelect.value = state.translatePath;
     els.strengthRange.value = String(state.strength);
     els.strengthLabel.textContent = STRENGTH_LABELS[state.strength];
@@ -1015,6 +1030,9 @@
 
     els.t5ModelSelect.addEventListener('change', () => {
       state.model = els.t5ModelSelect.value; lsSet(STORAGE.model, state.model); refreshKeyPreview();
+    });
+    els.passesSelect.addEventListener('change', () => {
+      state.passes = els.passesSelect.value; lsSet(STORAGE.passes, state.passes); refreshKeyPreview();
     });
     els.translateSelect.addEventListener('change', () => {
       state.translatePath = els.translateSelect.value; lsSet(STORAGE.translate, state.translatePath); refreshKeyPreview();
@@ -1162,6 +1180,10 @@
         checkRunOnce(saved, state.controller.signal).catch(() => {});
       }
     });
+
+    // Catch browser-restored textarea values (fixes 0 words / key: — on reopen)
+    setTimeout(refreshKeyPreview, 150);
+    window.addEventListener('pageshow', refreshKeyPreview);
 
     // Auto-resume any in-flight or just-finished workflow run on reopen/reload
     resumeActiveRunIfAny();

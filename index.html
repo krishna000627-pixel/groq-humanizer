@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=6.1" />
+  <link rel="stylesheet" href="styles.css?v=7.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,8 +17,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">H</div>
         <div>
-          <h1 class="brand-title">Humanize <span class="version-pill">v6.1</span></h1>
-          <p class="brand-sub">Full-phase T5-base + exact cache store</p>
+          <h1 class="brand-title">Humanize <span class="version-pill">v7.0</span></h1>
+          <p class="brand-sub">T5-base · T5-large · PEGASUS · Hybrid + cache store</p>
         </div>
       </div>
 
@@ -48,10 +48,23 @@
     <section class="controls-bar" aria-label="T5-base pipeline settings">
       <div class="controls-grid">
         <div class="control-group">
-          <label for="t5ModelSelect" class="control-label">T5-base Model</label>
+          <label for="t5ModelSelect" class="control-label">Model / Chain</label>
           <select id="t5ModelSelect" class="select-input">
-            <option value="humarin/chatgpt_paraphraser_on_T5_base">humarin/chatgpt_paraphraser_on_T5_base</option>
-            <option value="Vamsi/T5_Paraphrase_Paws">Vamsi/T5_Paraphrase_Paws</option>
+            <option value="humarin/chatgpt_paraphraser_on_T5_base">Humarin T5-base (fast default)</option>
+            <option value="ramsrigouthamg/t5-large-paraphraser-diverse-high-quality">T5-large Diverse (3× larger)</option>
+            <option value="tuner007/pegasus_paraphrase">PEGASUS Paraphrase (alt arch)</option>
+            <option value="hybrid:pegasus+humarin">Hybrid: PEGASUS → Humarin T5-base</option>
+            <option value="hybrid:pegasus+t5-large">Hybrid: PEGASUS → T5-large</option>
+            <option value="Vamsi/T5_Paraphrase_Paws">PAWS T5-base (strict facts)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="passesSelect" class="control-label">Passes</label>
+          <select id="passesSelect" class="select-input">
+            <option value="1">1x</option>
+            <option value="2" selected>2x (recommended)</option>
+            <option value="3">3x (deepest)</option>
           </select>
         </div>
 
@@ -276,6 +289,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=6.1"></script>
+  <script src="app.js?v=7.0"></script>
 </body>
 </html>
